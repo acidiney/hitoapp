@@ -118,7 +118,7 @@ export async function playbackSettings(page: Page) {
     .getByRole("navigation", { name: "Settings sections" })
     .getByRole("link", { name: "Playback", exact: true })
     .click();
-  return page.getByRole("combobox", { name: "Streaming quality", exact: true });
+  return page.getByRole("button", { name: /^Streaming quality:/ });
 }
 
 export async function playFixture(page: Page, title: string) {
@@ -135,8 +135,13 @@ export async function playFixture(page: Page, title: string) {
   await expect(page).toHaveURL(
     (url) => url.pathname === "/library" && url.searchParams.get("q") === title,
   );
-  await expect(page.locator("main").getByRole("article")).toHaveCount(1);
-  const play = page.getByRole("button", {
+  await page.getByRole("button", { name: "Grid view", exact: true }).click();
+  const track = page
+    .locator(".track-grid")
+    .getByRole("article")
+    .filter({ hasText: title });
+  await expect(track).toHaveCount(1);
+  const play = track.getByRole("button", {
     name: `Play ${title}`,
     exact: true,
   });
