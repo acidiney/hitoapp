@@ -305,18 +305,29 @@ struct DeleteMyAccountSheet: View {
                 }
                 Text("Enter your password and type \(user.username) to confirm.").font(Theme.small).foregroundStyle(Theme.quiet)
                 SecureField("Current password", text: $password)
-                    .textContentType(.password)
+                    .textContentType(.oneTimeCode)
                     .accessibilityLabel("Current password")
                     .padding(.horizontal, 16).frame(minHeight: 48).background(Capsule().fill(Theme.ground))
+                    .disabled(working)
                 TextField("Username", text: $typedUsername)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .textContentType(nil)
                     .accessibilityLabel("Type \(user.username) to confirm")
                     .padding(.horizontal, 16).frame(minHeight: 48).background(Capsule().fill(Theme.ground))
+                    .disabled(working)
                 if let problem { Text(problem).font(Theme.small).foregroundStyle(Theme.alert) }
                 Button {
+                    guard !working else { return }
+                    working = true
+                    let confirmation = typedUsername
+                    let currentPassword = password
                     Task {
-                        working = true
-                        problem = await delete(typedUsername, password)
+                        let result = await delete(confirmation, currentPassword)
+                        if result == nil {
+                            password = ""
+                            typedUsername = ""
+                        }
+                        problem = result
                         working = false
                         if problem == nil { dismiss() }
                     }
