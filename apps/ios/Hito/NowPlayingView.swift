@@ -458,6 +458,7 @@ struct Seek: View {
 
 struct LyricsPanel: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let player: Player
     let track: Track
     @State private var result: LyricsResult?
@@ -499,7 +500,7 @@ struct LyricsPanel: View {
                         if synced, !following {
                             Button {
                                 following = true
-                                withAnimation { reader.scrollTo(current, anchor: .center) }
+                                withAnimation(reduceMotion ? nil : .default) { reader.scrollTo(current, anchor: .center) }
                             } label: {
                                 HStack(spacing: 8) {
                                     Icon("arrow-up", size: 14)
@@ -517,7 +518,7 @@ struct LyricsPanel: View {
                     }
                     .onChange(of: current) { _, line in
                         guard following, synced else { return }
-                        withAnimation { reader.scrollTo(line, anchor: .center) }
+                        withAnimation(reduceMotion ? nil : .default) { reader.scrollTo(line, anchor: .center) }
                     }
                 }
                 HStack(spacing: 8) {
@@ -535,7 +536,7 @@ struct LyricsPanel: View {
                     TextAction(title: "Find lyrics") { changing = true }
                 }
                 Spacer()
-            case .none:
+            case nil:
                 Spacer()
                 if failed {
                     HStack(spacing: 8) {
