@@ -166,7 +166,8 @@ struct ProfileView: View {
                         return nil
                     } catch Profile.DeleteAccountProblem.conflict {
                         guard model.isCurrent(context) else { return "Your session changed. Sign in again." }
-                        return "The server's only administrator can't be deleted. Another administrator must already exist."
+                        let message = "The account changed. Check the username and current password, then try again."
+                        return user.admin ? "\(message) If this is the server's only administrator, another administrator must already exist." : message
                     } catch Profile.DeleteAccountProblem.wrongPassword {
                         guard model.isCurrent(context) else { return "Your session changed. Sign in again." }
                         return "The current password isn't right."
