@@ -33,6 +33,7 @@ struct State {
     held: AtomicUsize,
     close_timeout: AtomicBool,
     rejections: Mutex<(u16, usize)>,
+    redirects: Mutex<Vec<String>>,
     etag: Mutex<String>,
     closed: Semaphore,
     written: Semaphore,
@@ -68,6 +69,7 @@ impl Fixture {
             held: AtomicUsize::new(0),
             close_timeout: AtomicBool::new(true),
             rejections: Mutex::new((0, 0)),
+            redirects: Mutex::new(Vec::new()),
             etag: Mutex::new("\"owned-aac-v1\"".to_owned()),
             closed: Semaphore::new(0),
             written: Semaphore::new(0),
@@ -124,12 +126,18 @@ impl Fixture {
             .as_secs()
             + 600;
         format!(
-            "https://{HOST}/videoplayback?expire={expires}&lmt=1730000000000000&sig=private-signed-url-sentinel"
+            "https://{HOST}/videoplayback?expire={expires}&id=opaque-media-id&itag=140&clen={}&lmt=1730000000000000&sig=private-signed-url-sentinel",
+            self.state.audio.len()
         )
     }
 
     pub fn reject(&self, status: u16, count: usize) {
         *self.state.rejections.lock().unwrap() = (status, count);
+    }
+
+    pub fn redirect_to(&self, locations: &[&str]) {
+        *self.state.redirects.lock().unwrap() =
+            locations.iter().map(|value| (*value).to_owned()).collect();
     }
 
     pub fn change_etag(&self, etag: &str) {
@@ -202,11 +210,20 @@ async fn serve(mut stream: TlsStream<tokio::net::TcpStream>, state: Arc<State>) 
         })
     };
     if let Some(status) = rejection {
-        let location = if (300..400).contains(&status) {
-            format!("Location: https://{HOST}/videoplayback?redirect-target=1\r\n")
+        let locations = if (300..400).contains(&status) {
+            let configured = state.redirects.lock().unwrap().clone();
+            if configured.is_empty() {
+                vec![format!("https://{HOST}/videoplayback?redirect-target=1")]
+            } else {
+                configured
+            }
         } else {
-            String::new()
+            Vec::new()
         };
+        let location = locations
+            .iter()
+            .map(|location| format!("Location: {location}\r\n"))
+            .collect::<String>();
         stream
             .write_all(
                 format!(

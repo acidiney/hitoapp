@@ -1,6 +1,22 @@
 use super::range::{Selection, decimal};
 use crate::{Error, recording::Descriptor};
 use axum::http::{HeaderMap, Response, StatusCode};
+use url::Url;
+
+pub(super) fn relocation(
+    response: &Response<super::transport::Body>,
+    descriptor: &Descriptor,
+) -> Option<Url> {
+    if response.status() != StatusCode::FOUND {
+        return None;
+    }
+    let mut locations = response.headers().get_all("location").iter();
+    let location = locations.next()?.to_str().ok()?;
+    if locations.next().is_some() {
+        return None;
+    }
+    descriptor.relocated(location).ok()
+}
 
 pub(super) fn verify(
     response: &Response<super::transport::Body>,

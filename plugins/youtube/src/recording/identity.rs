@@ -79,6 +79,18 @@ impl Identity {
         &self.owner
     }
 
+    pub(super) fn format(&self) -> &str {
+        &self.format
+    }
+
+    pub(super) fn length(&self) -> u64 {
+        self.length
+    }
+
+    pub(super) fn modified(&self) -> u64 {
+        self.modified
+    }
+
     pub(super) fn encode(&self) -> String {
         let witness = format!("{}:{}:{}", self.format, self.length, self.modified);
         let mut encoded = format!("youtube:v1:{}:", self.owner);

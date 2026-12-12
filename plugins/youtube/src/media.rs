@@ -136,14 +136,15 @@ impl Relay {
     }
 
     async fn fetch(&self, source: &str, head: bool, headers: &HeaderMap) -> Result<Fetched, Error> {
-        match self.attempt(source, head, headers).await {
+        let mut relocated = false;
+        match self.attempt(source, head, headers, &mut relocated).await {
             Err(reason @ (Error::UpstreamRejected | Error::ValidatorChanged)) => {
                 tracing::info!(
                     event = "youtube_audio_reextracted",
                     outcome = reason.outcome(),
                     recovery = "reextracted"
                 );
-                self.attempt(source, head, headers).await
+                self.attempt(source, head, headers, &mut relocated).await
             }
             result => result,
         }
@@ -154,6 +155,7 @@ impl Relay {
         source: &str,
         head: bool,
         headers: &HeaderMap,
+        relocated: &mut bool,
     ) -> Result<Fetched, Error> {
         let descriptor = self.catalog.source(source).await?;
         let selected = match range::read(headers, head, descriptor.length) {
@@ -161,13 +163,29 @@ impl Relay {
             Err(()) => return Ok(Fetched::Unsatisfiable(descriptor.length)),
         };
         let client = self.client.as_ref().map_err(|error| *error)?;
-        let upstream = client
+        let mut upstream = client
             .request(
                 descriptor.endpoint()?,
                 if head { Method::HEAD } else { Method::GET },
                 selected,
             )
             .await?;
+        if !*relocated && let Some(target) = headers::relocation(&upstream, &descriptor) {
+            *relocated = true;
+            tracing::info!(
+                event = "youtube_audio_edge_relocated",
+                outcome = "accepted",
+                status = StatusCode::FOUND.as_u16()
+            );
+            drop(upstream);
+            upstream = client
+                .request(
+                    &target,
+                    if head { Method::HEAD } else { Method::GET },
+                    selected,
+                )
+                .await?;
+        }
         let length = match headers::verify(&upstream, &descriptor, selected) {
             Ok(length) => length,
             Err(error @ (Error::UpstreamRejected | Error::ValidatorChanged)) => {
