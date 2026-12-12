@@ -4,7 +4,7 @@ The iOS app lives in `apps/ios`. It's a SwiftUI app that connects to a Hito serv
 
 What it does today:
 
-- Opens on **Where is your music?**. A phone can't keep a library yet, so **On this phone** explains that and offers a server instead. **On a Hito server** opens **Connect to a server**. With no `http://` or `https://` typed, it tries `https` first, and `http` only when nothing answers there. A typed scheme is used exactly as typed.
+- Opens with a server-only welcome and one **Connect to a server** action. With no `http://` or `https://` typed, it tries `https` first, and `http` only when nothing answers there. A typed scheme is used exactly as typed. The welcome also opens the privacy policy in the app.
 - Shows **This connection is not encrypted** once per `http` server, before any password field.
 - Asks to **Set up Hito** when the server has no accounts, and otherwise to **Sign in**.
 - Keeps the session token in the Keychain and sends it as `Authorization: Bearer`. The server address and the last five servers are kept on the device.

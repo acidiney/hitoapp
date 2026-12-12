@@ -15,6 +15,7 @@ struct ServerAddressView: View {
         Screen {
             TextAction(title: "Back", icon: "chevron-left", color: Theme.soft) {
                 search?.cancel()
+                model.cancelConnectionSearch()
                 model.backToChoice()
             }
             Heading(title: "Connect to a server")
@@ -46,7 +47,11 @@ struct ServerAddressView: View {
                     ProgressView().tint(Theme.text)
                     Text("Looking for Hito…").foregroundStyle(Theme.soft)
                     Spacer()
-                    TextAction(title: "Cancel") { search?.cancel() }
+                    TextAction(title: "Cancel") {
+                        search?.cancel()
+                        model.cancelConnectionSearch()
+                        looking = false
+                    }
                 }
             } else {
                 PrimaryButton(title: canRetry ? "Try again" : "Connect", action: connect)

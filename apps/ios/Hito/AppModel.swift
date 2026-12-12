@@ -10,7 +10,6 @@ final class AppModel {
         case opening
         case connecting(ServerAddress)
         case choose
-        case thisPhone
         case address
         case unencrypted(FoundServer)
         case createAdministrator(ServerAddress)
@@ -78,13 +77,13 @@ final class AppModel {
         step = .address
     }
 
+    func cancelConnectionSearch() {
+        _ = begin()
+    }
+
     func chooseServer() {
         begin()
         step = .address
-    }
-
-    func chooseThisPhone() {
-        step = .thisPhone
     }
 
     func backToChoice() {
@@ -99,7 +98,12 @@ final class AppModel {
     }
 
     func createAdministrator(at address: ServerAddress, username: String, password: String) async throws {
+        let current = generation
         let created = try await account.createAdministrator(at: address, username: username, password: password)
+        guard current == generation else {
+            endSession(created.token, at: address)
+            throw CancellationError()
+        }
         do {
             try finish(created, at: address)
         } catch {
@@ -108,7 +112,13 @@ final class AppModel {
     }
 
     func signIn(at address: ServerAddress, username: String, password: String) async throws {
-        try finish(try await account.signIn(at: address, username: username, password: password), at: address)
+        let current = generation
+        let signedIn = try await account.signIn(at: address, username: username, password: password)
+        guard current == generation else {
+            endSession(signedIn.token, at: address)
+            throw CancellationError()
+        }
+        try finish(signedIn, at: address)
     }
 
     func signOut() {
@@ -167,7 +177,7 @@ final class AppModel {
 
     private func follow(_ step: Step) {
         switch step {
-        case let .signedIn(address, user), let .locked(address, user):
+        case let .signedIn(address, user):
             guard api?.address != address, let token = store.token(for: address) else { return }
             player?.stop()
             let api = HitoAPI(address: address, token: token)
@@ -175,6 +185,10 @@ final class AppModel {
             let player = Player(api: api, account: "\(address.origin.absoluteString)|\(user.id)")
             self.player = player
             Task { await player.restore() }
+        case .locked:
+            player?.stop()
+            player = nil
+            api = nil
         default:
             player?.stop()
             player = nil
@@ -226,9 +240,15 @@ final class AppModel {
 
     func unlock(pin: String) async throws -> Bool {
         guard case let .locked(address, user) = step, let token = store.token(for: address) else { return false }
+        let current = generation
         switch try await account.unlock(at: address, token: token, pin: pin) {
         case .unlocked:
-            step = .signedIn(address, user)
+            guard current == generation, case .locked(address, _) = step else { return false }
+            let currentUser = try await account.currentUser(at: address, token: token)
+            guard current == generation, case .locked(address, _) = step else { return false }
+            store.use(address, user: currentUser)
+            recent = store.recent
+            step = .signedIn(address, currentUser)
             return true
         case .wrongPin:
             return false
@@ -287,7 +307,7 @@ final class AppModel {
         } catch AccountSession.Problem.locked {
             guard current == generation else { return }
             if let server = store.recent.first(where: { $0.address == address }), let username = server.username {
-                step = .locked(address, User(id: "", username: username, admin: server.admin ?? false, displayName: server.displayName))
+                step = .locked(address, User(id: "pending", username: username, admin: server.admin ?? false, displayName: server.displayName))
             } else {
                 step = .signIn(address, reason: nil)
             }

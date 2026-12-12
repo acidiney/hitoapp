@@ -3,6 +3,7 @@ import SwiftUI
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
@@ -12,19 +13,17 @@ struct RootView: View {
             case let .connecting(address):
                 ConnectingView(address: address)
             case .choose:
-                ChooseLibraryView()
-            case .thisPhone:
-                ThisPhoneView()
+                onboarding(ChooseLibraryView())
             case .address:
-                ServerAddressView()
+                onboarding(ServerAddressView())
             case let .unencrypted(found):
-                NotEncryptedView(found: found)
+                onboarding(NotEncryptedView(found: found))
             case let .createAdministrator(address):
-                SetupView(address: address)
+                onboarding(SetupView(address: address))
             case let .signIn(address, reason):
-                SignInView(address: address, reason: reason)
+                onboarding(SignInView(address: address, reason: reason))
             case let .unreachable(address):
-                UnreachableView(address: address)
+                onboarding(UnreachableView(address: address))
             case let .locked(address, user):
                 LockView(address: address, user: user)
             case let .signedIn(address, user):
@@ -32,5 +31,19 @@ struct RootView: View {
             }
         }
         .tint(Theme.focus)
+    }
+
+    private func onboarding<Content: View>(_ content: Content) -> some View {
+        content
+            .id(publicStep)
+            .transition(.opacity)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: publicStep)
+    }
+
+    private var publicStep: AppModel.Step? {
+        switch model.step {
+        case .choose, .address, .unencrypted, .createAdministrator, .signIn, .unreachable: model.step
+        default: nil
+        }
     }
 }
