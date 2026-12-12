@@ -273,6 +273,7 @@ final class Player {
         case .paused where engine.currentItem == nil:
             load(queue.current)
         case .paused:
+            checkpoint.resume()
             activate()
             engine.play()
             state = .playing
@@ -315,10 +316,12 @@ final class Player {
         load(queue.current)
     }
 
-    func seek(to seconds: Double) {
+    func seek(to seconds: Double, reopeningFinishedTrack: Bool = true) {
         guard !stopped else { return }
+        if reopeningFinishedTrack { checkpoint.resume() }
         invalidatePrequeue()
         position = seconds
+        remember()
         if streamQuality != .original, let playingAudio, playingAudio.leaseId == leaseId {
             resumeAt = seconds
             staysPaused = state == .paused
@@ -557,6 +560,7 @@ final class Player {
 
     private func start(_ track: Track) {
         guard !stopped else { return }
+        checkpoint.resume()
         handoffStarting = nil
         lookahead = Lookahead()
         if let warm, warm.trackId == track.id, tried.isEmpty {
@@ -1165,6 +1169,9 @@ final class Player {
     private func ended(_ item: ObjectIdentifier?) {
         guard !stopped else { return }
         guard let item, item == currentIdentity else { return }
+        guard !checkpoint.isFinished else { return }
+        let end = duration.isFinite && duration > 0 ? duration : listed
+        if let id = heardId, let at = checkpoint.finish(at: end) { report(id, at) }
         if let following = queue.following,
            handoff(to: following, completedItem: item, reason: .ended) { return }
         let move = moveOn(.ended)
@@ -1175,7 +1182,7 @@ final class Player {
         } else {
             engine.pause()
             state = .paused
-            seek(to: 0)
+            seek(to: 0, reopeningFinishedTrack: false)
         }
         guard !move.passed.isEmpty else { return }
         log.info("player.boundary_passed count=\(move.passed.count, privacy: .public)")

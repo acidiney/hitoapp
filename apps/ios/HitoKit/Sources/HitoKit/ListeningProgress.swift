@@ -66,18 +66,38 @@ public struct ListeningProgress: Sendable {
 public struct ProgressCheckpoint: Sendable {
     static let every: Double = 10
     private var saved: Double?
+    private var finished = false
+    public var isFinished: Bool { finished }
 
     public init() {}
 
     public mutating func observe(_ position: Double) -> Double? {
-        guard position.isFinite, abs(position - (saved ?? 0)) >= Self.every else { return nil }
+        guard !finished, position.isFinite, abs(position - (saved ?? 0)) >= Self.every else { return nil }
         saved = position
         return position
     }
 
     public mutating func settle(_ position: Double) -> Double? {
-        guard position.isFinite, position > 0, position != saved else { return nil }
+        guard !finished, position.isFinite, position > 0, position != saved else { return nil }
         saved = position
         return position
+    }
+
+    public mutating func finish(at position: Double) -> Double? {
+        guard !finished, position.isFinite, position > 0 else { return nil }
+        finished = true
+        guard position != saved else { return nil }
+        saved = position
+        return position
+    }
+
+    private mutating func restart() {
+        saved = nil
+        finished = false
+    }
+
+    public mutating func resume() {
+        guard finished else { return }
+        restart()
     }
 }

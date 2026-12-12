@@ -49,4 +49,14 @@ import Testing
         #expect(checkpoint.settle(12) == nil)
         #expect(checkpoint.settle(13) == 13)
     }
+
+    @Test func finishingSavesShortTracksAndIgnoresLateCallbacksUntilRestart() {
+        var checkpoint = ProgressCheckpoint()
+        #expect(checkpoint.finish(at: 8.4) == 8.4)
+        #expect(checkpoint.finish(at: 8.4) == nil)
+        #expect(checkpoint.observe(8.1) == nil)
+        #expect(checkpoint.settle(8.1) == nil)
+        checkpoint.resume()
+        #expect(checkpoint.observe(10) == 10)
+    }
 }

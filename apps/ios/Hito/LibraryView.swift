@@ -422,7 +422,7 @@ struct HistorySection: View {
     }
 
     private func play(_ entries: [ListeningHistory.Entry], at index: Int, from entry: ListeningHistory.Entry) {
-        model.player?.play(entries.map(\.track), at: index, from: "Listening history", startingAt: Double(entry.positionMs) / 1000)
+        model.player?.play(entries.map(\.track), at: index, from: "Listening history", startingAt: entry.resumePosition)
     }
 
     private func load() async {
