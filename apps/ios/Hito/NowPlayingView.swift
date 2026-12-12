@@ -25,10 +25,19 @@ struct NowPlayingView: View {
     var body: some View {
         Group {
             if let track = player.current {
-                if panel == .artwork {
-                    artwork(track)
-                } else {
-                    panels(track)
+                GeometryReader { geometry in
+                    Group {
+                        if panel == .artwork {
+                            if geometry.size.width > geometry.size.height {
+                                landscapeArtwork(track, size: geometry.size)
+                            } else {
+                                portraitArtwork(track, height: geometry.size.height)
+                            }
+                        } else {
+                            panels(track)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
                 VStack {
@@ -132,92 +141,146 @@ struct NowPlayingView: View {
         }
     }
 
-    private func artwork(_ track: Track) -> some View {
+    private func portraitArtwork(_ track: Track, height: CGFloat) -> some View {
         VStack(spacing: 20) {
-            HStack {
-                IconButton(icon: "chevron-down", label: "Close now playing", glyph: 22, action: close)
-                Spacer()
-                Menu {
-                    Picker("Playback speed", selection: Binding(get: { player.speed }, set: player.setSpeed)) {
-                        ForEach(PlaybackSpeed.choices, id: \.self) { Text(PlaybackSpeed.label($0)).tag($0) }
-                    }
-                } label: {
-                    Text(PlaybackSpeed.label(player.speed))
-                        .font(Theme.smallStrong)
-                        .foregroundStyle(player.speed == 1 ? Theme.soft : Theme.focus)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("Playback speed")
-                .accessibilityValue(PlaybackSpeed.label(player.speed))
-                Menu {
-                    Button(player.isLiked(track) ? "Remove from Liked tracks" : "Like") { player.toggleLike(track) }
-                    GoToMenu(routes: routes, go: open)
-                    Button("Up next", action: openQueue)
-                    Button("Track details") { details = track }
-                } label: {
-                    Icon("more", size: 20).foregroundStyle(Theme.text).frame(width: 44, height: 44).contentShape(Circle())
-                }
-                .accessibilityLabel("More actions")
-            }
-            .padding(.horizontal, -10)
+            playerHeader(track)
+                .simultaneousGesture(pullToClose)
             covers(track)
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    if let context = player.queue.context {
-                        link(routes?.playingFrom, hint: routes?.playingFrom.map(hint) ?? "", action: { if let route = routes?.playingFrom { open(route) } }) {
-                            Text("Playing from \(context)").font(Theme.label).foregroundStyle(Theme.soft).lineLimit(1)
-                        }
-                    }
-                    link(routes?.album, hint: "Opens the album", action: { if let route = routes?.album { open(route) } }) {
-                        Text(track.title).font(Theme.playing).fixedSize(horizontal: false, vertical: true)
-                    }
-                    link(routes?.artists.first, hint: (routes?.artists.count ?? 0) > 1 ? "Chooses an artist to open" : "Opens the artist", action: openArtist) {
-                        Text(track.artist).foregroundStyle(Theme.soft).lineLimit(1)
-                    }
-                    HStack(spacing: 8) {
-                        Circle().fill(player.notice == nil ? Theme.text : Theme.warning).frame(width: 9, height: 9)
-                        Text(status).foregroundStyle(player.notice == nil ? Theme.soft : Theme.warning).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                    }
-                    .font(Theme.small)
-                    .padding(.top, 4)
-                    .accessibilityElement(children: .combine)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                LikeButton(player: player, track: track)
-            }
-            VStack(spacing: 8) {
-                Seek(player: player)
-                HStack {
-                    Text(Duration.seconds(player.position).clock)
-                    Spacer()
-                    Text("-" + Duration.seconds(max(player.duration - player.position, 0)).clock)
-                }
-                .font(Theme.caption)
-                .monospacedDigit()
-                .foregroundStyle(Theme.soft)
-                .accessibilityHidden(true)
-            }
-            HStack {
-                IconButton(icon: "shuffle", label: "Shuffle", size: 48, glyph: 20, color: player.shuffled ? Theme.focus : Theme.soft, action: player.toggleShuffle)
-                    .accessibilityAddTraits(player.shuffled ? .isSelected : [])
-                Spacer()
-                IconButton(icon: "previous", label: "Previous track", size: 56, glyph: 26, action: player.previous)
-                Spacer()
-                PlayButton(player: player, size: 72, light: true, glyph: 26)
-                Spacer()
-                IconButton(icon: "next", label: "Next track", size: 56, glyph: 26, action: player.next)
-                    .disabled(!player.queue.hasNext)
-                Spacer()
-                RepeatButton(player: player)
-            }
+                .frame(maxHeight: .infinity)
+                .gesture(pullToClose)
+            adaptiveTrackDetails(track, scrollHeight: min(height * 0.25, 170))
+            timeline
+            transportControls
             Spacer(minLength: 0)
             PanelPicker(selection: .artwork) { pick($0) }
         }
         .padding(.horizontal, 24)
         .padding(.bottom, 4)
-        .contentShape(Rectangle())
-        .gesture(pullToClose)
+    }
+
+    private func landscapeArtwork(_ track: Track, size: CGSize) -> some View {
+        let coverSize = max(120, min(size.height - 24, size.width * 0.39))
+        return HStack(spacing: 24) {
+            covers(track)
+                .frame(width: coverSize, height: coverSize)
+                .clipped()
+                .gesture(pullToClose)
+            VStack(spacing: 6) {
+                playerHeader(track)
+                    .simultaneousGesture(pullToClose)
+                adaptiveTrackDetails(track)
+                timeline
+                transportControls
+                PanelPicker(selection: .artwork) { pick($0) }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func playerHeader(_ track: Track) -> some View {
+        HStack {
+            IconButton(icon: "chevron-down", label: "Close now playing", glyph: 22, action: close)
+            Spacer()
+            Menu {
+                Picker("Playback speed", selection: Binding(get: { player.speed }, set: player.setSpeed)) {
+                    ForEach(PlaybackSpeed.choices, id: \.self) { Text(PlaybackSpeed.label($0)).tag($0) }
+                }
+            } label: {
+                Text(PlaybackSpeed.label(player.speed))
+                    .font(Theme.smallStrong)
+                    .foregroundStyle(player.speed == 1 ? Theme.soft : Theme.focus)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Playback speed")
+            .accessibilityValue(PlaybackSpeed.label(player.speed))
+            Menu {
+                Button(player.isLiked(track) ? "Remove from Liked tracks" : "Like") { player.toggleLike(track) }
+                GoToMenu(routes: routes, go: open)
+                Button("Up next", action: openQueue)
+                Button("Track details") { details = track }
+            } label: {
+                Icon("more", size: 20).foregroundStyle(Theme.text).frame(width: 44, height: 44).contentShape(Circle())
+            }
+            .accessibilityLabel("More actions")
+        }
+        .padding(.horizontal, -10)
+        .frame(minHeight: 44)
+    }
+
+    private func adaptiveTrackDetails(_ track: Track, scrollHeight: CGFloat? = nil) -> some View {
+        ViewThatFits(in: .vertical) {
+            trackDetails(track, contextFirst: true)
+                .fixedSize(horizontal: false, vertical: true)
+            ScrollView(.vertical) { trackDetails(track, contextFirst: false) }
+                .frame(maxHeight: scrollHeight ?? .infinity)
+        }
+    }
+
+    private func trackDetails(_ track: Track, contextFirst: Bool) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                if contextFirst { playingFrom() }
+                link(routes?.album, hint: "Opens the album", action: { if let route = routes?.album { open(route) } }) {
+                    Text(track.title).font(Theme.playing).fixedSize(horizontal: false, vertical: true)
+                }
+                link(routes?.artists.first, hint: (routes?.artists.count ?? 0) > 1 ? "Chooses an artist to open" : "Opens the artist", action: openArtist) {
+                    Text(track.artist).foregroundStyle(Theme.soft).fixedSize(horizontal: false, vertical: true)
+                }
+                if !contextFirst { playingFrom() }
+                HStack(spacing: 8) {
+                    Circle().fill(player.notice == nil ? Theme.text : Theme.warning).frame(width: 9, height: 9)
+                    Text(status).foregroundStyle(player.notice == nil ? Theme.soft : Theme.warning).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                }
+                .font(Theme.small)
+                .padding(.top, 4)
+                .accessibilityElement(children: .combine)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            LikeButton(player: player, track: track)
+        }
+    }
+
+    @ViewBuilder private func playingFrom() -> some View {
+        if let context = player.queue.context {
+            link(routes?.playingFrom, hint: routes?.playingFrom.map(hint) ?? "", action: { if let route = routes?.playingFrom { open(route) } }) {
+                Text("Playing from \(context)").font(Theme.label).foregroundStyle(Theme.soft).lineLimit(1)
+            }
+        }
+    }
+
+    private var timeline: some View {
+        VStack(spacing: 8) {
+            Seek(player: player)
+            HStack {
+                Text(Duration.seconds(player.position).clock)
+                Spacer()
+                Text("-" + Duration.seconds(max(player.duration - player.position, 0)).clock)
+            }
+            .font(Theme.caption)
+            .monospacedDigit()
+            .foregroundStyle(Theme.soft)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private var transportControls: some View {
+        HStack {
+            IconButton(icon: "shuffle", label: "Shuffle", size: 48, glyph: 20, color: player.shuffled ? Theme.focus : Theme.soft, action: player.toggleShuffle)
+                .accessibilityAddTraits(player.shuffled ? .isSelected : [])
+            Spacer()
+            IconButton(icon: "previous", label: "Previous track", size: 56, glyph: 26, action: player.previous)
+            Spacer()
+            PlayButton(player: player, size: 72, light: true, glyph: 26)
+            Spacer()
+            IconButton(icon: "next", label: "Next track", size: 56, glyph: 26, action: player.next)
+                .disabled(!player.queue.hasNext)
+            Spacer()
+            RepeatButton(player: player)
+        }
     }
 
     private struct CoverSlot: Identifiable {
@@ -377,6 +440,10 @@ struct PanelPicker: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityShowsLargeContentViewer {
+                    Text(choice.label)
+                }
+                .dynamicTypeSize(...DynamicTypeSize.large)
             }
         }
         .padding(4)
