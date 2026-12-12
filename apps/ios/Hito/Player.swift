@@ -322,6 +322,11 @@ final class Player {
         invalidatePrequeue()
         position = seconds
         remember()
+        if queue.current != nil, engine.currentItem == nil, state == .idle || state == .paused {
+            resumeAt = seconds
+            publish()
+            return
+        }
         if streamQuality != .original, let playingAudio, playingAudio.leaseId == leaseId {
             resumeAt = seconds
             staysPaused = state == .paused
@@ -572,7 +577,7 @@ final class Player {
         replaceItems(with: nil)
         releaseLease()
         state = .loading
-        position = 0
+        position = resumeAt ?? 0
         duration = Double(track.durationMs) / 1000
         listed = duration
         sourceLabel = nil
@@ -605,7 +610,7 @@ final class Player {
     }
 
     private func startWarm(_ track: Track, audio: AudioRequest) {
-        position = 0
+        position = resumeAt ?? 0
         duration = Double(track.durationMs) / 1000
         listed = duration
         loadArtwork(for: track)
