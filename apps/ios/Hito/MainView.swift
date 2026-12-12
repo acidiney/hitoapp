@@ -57,15 +57,17 @@ struct MainView: View {
             if model.serverUnreachable {
                 Unreachable()
             }
-            if !typing {
-                if let player = model.player, player.current != nil {
+            Group {
+                if !typing, let player = model.player, player.current != nil {
                     MiniPlayer(player: player, routes: routes(player), go: go) { showingNowPlaying = true }
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
+            }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: model.player?.current != nil)
+            if !typing {
                 TabBar(tab: $tab)
             }
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: model.player?.current?.id)
         .background(Theme.ground.ignoresSafeArea())
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in typing = false }

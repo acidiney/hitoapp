@@ -41,6 +41,7 @@ struct SetupView: View {
             focus = .password
             return
         }
+        focus = nil
         working = true
         Task {
             defer { working = false }
@@ -50,12 +51,16 @@ struct SetupView: View {
                 model.alreadySetUp(address)
             } catch let AccountSession.Problem.refused(message) {
                 problem = message
+                focus = .password
             } catch let AccountSession.Problem.tooManyAttempts(message) {
                 problem = message
+                focus = .password
             } catch AccountSession.Problem.certificate {
                 problem = "The certificate for \(address.host) can't be checked, so Hito won't send your password there."
+                focus = .password
             } catch {
                 problem = "Can't reach \(address.origin.absoluteString). Check that Hito is running and that this device is on the same network."
+                focus = .password
             }
         }
     }

@@ -75,6 +75,7 @@ struct ServerAddressView: View {
             focused = true
             return
         }
+        focused = false
         looking = true
         search = Task {
             defer { looking = false }
