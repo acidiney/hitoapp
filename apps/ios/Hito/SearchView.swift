@@ -44,6 +44,9 @@ struct SearchView: View {
                 if !text.isEmpty {
                     IconButton(icon: "close", label: "Clear search", color: Theme.quiet) { text = "" }
                 }
+                if focused {
+                    TextAction(title: "Done", inset: 8) { focused = false }
+                }
             }
             .padding(.leading, 16)
             .padding(.trailing, 4)
