@@ -9,8 +9,10 @@ public struct HitoAPI: Sendable {
         case refused(Int)
         case unexpected(Int)
         case credentialsRequired
+        case providerBusy
 
         public static let credentialsMessage = "This music service connection needs its credentials updated."
+        public static let providerBusyMessage = "The music service is busy. Press play to try again."
     }
 
     public let address: ServerAddress
@@ -176,6 +178,8 @@ public struct HitoAPI: Sendable {
         case 423: throw Problem.locked
         case 400..<500 where (try? JSONDecoder().decode(Coded.self, from: data))?.code == "plugin_credentials_required":
             throw Problem.credentialsRequired
+        case 400..<500 where (try? JSONDecoder().decode(Coded.self, from: data))?.code == "provider_busy":
+            throw Problem.providerBusy
         case 400..<500 where explained:
             throw Refusal(status: response.statusCode, reason: try? JSONDecoder().decode(Reason.self, from: data).error)
         case 400..<500: throw Problem.refused(response.statusCode)

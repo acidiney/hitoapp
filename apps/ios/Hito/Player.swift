@@ -75,6 +75,7 @@ final class Player {
     private let artworkCache: ArtworkCache
     private let engine = AVQueuePlayer()
     private let log = Logger(subsystem: "app.hito", category: "player")
+    var sessionFailure: ((HitoAPI.Problem) -> Void)?
     private var loading: Task<Void, Never>?
     private var tried: Set<String> = []
     private var leaseId: String? {
@@ -95,6 +96,8 @@ final class Player {
     private var prequeued: PrequeuedItem?
     private var handoffStarting: ObjectIdentifier?
     private var lookahead = Lookahead()
+    private var failureWalk = PlayQueue.FailureWalk()
+    private var lastProgress: Double?
     private static let warmLead: Double = 30
     private(set) var stalls = StallWatch()
     private var deadline: Task<Void, Never>?
@@ -297,6 +300,7 @@ final class Player {
 
     func next() {
         guard !stopped else { return }
+        failureWalk.reset()
         resumeAt = nil
         if let following = queue.following,
            handoff(to: following, completedItem: currentIdentity, reason: .chosen) { return }
@@ -308,6 +312,7 @@ final class Player {
 
     func previous() {
         guard !stopped else { return }
+        failureWalk.reset()
         invalidatePrequeue()
         resumeAt = nil
         if queue.preceding(at: position) == nil || queue.back() == nil {
@@ -340,6 +345,7 @@ final class Player {
     }
 
     func jump(to track: Track) {
+        failureWalk.reset()
         invalidatePrequeue()
         resumeAt = nil
         guard let chosen = queue.jump(to: track.id) else { return }
@@ -437,12 +443,14 @@ final class Player {
     func play(source id: String) {
         guard !stopped else { return }
         guard let track = queue.current else { return }
+        failureWalk.reset()
         invalidatePrequeue()
         loading?.cancel()
         notice = nil
+        let wasPlaying = state == .playing
         state = .loading
         let resume = position
-        loading = Task { [weak self, playback] in
+        loading = Task { [weak self, playback, wasPlaying] in
             do {
                 let audio = try await playback.prepare(track.id, source: id)
                 guard let self, !Task.isCancelled else { return }
@@ -452,8 +460,14 @@ final class Player {
             } catch is CancellationError {
             } catch {
                 guard let self, !Task.isCancelled else { return }
-                self.notice = "That source didn't play. Still playing from \(self.sourceLabel ?? "the last source")."
-                self.state = self.engine.currentItem == nil ? .idle : .playing
+                if let problem = error as? HitoAPI.Problem, self.handleSessionFailure(problem) { return }
+                if wasPlaying, self.engine.currentItem != nil {
+                    self.notice = "That source couldn't be selected. Still playing from \(self.sourceLabel ?? "the last source")."
+                    self.state = .playing
+                    self.publish()
+                } else {
+                    self.waitForRetry(self.notice(for: error))
+                }
             }
         }
     }
@@ -461,14 +475,16 @@ final class Player {
     func useAutomaticSource() {
         guard !stopped else { return }
         guard let track = queue.current, pickedSource else { return }
+        failureWalk.reset()
         invalidatePrequeue()
         loading?.cancel()
         notice = nil
+        let wasPlaying = state == .playing
         state = .loading
         let resume = position
-        loading = Task { [weak self, playback] in
+        loading = Task { [weak self, playback, wasPlaying, allowingSourceFallback = fallbackEnabled] in
             do {
-                let audio = try await playback.acquire(track.id, skipping: [])
+                let audio = try await playback.acquire(track.id, skipping: [], allowingSourceFallback: allowingSourceFallback)
                 guard let self, !Task.isCancelled else { return }
                 self.tried = []
                 self.attach(audio)
@@ -476,8 +492,14 @@ final class Player {
             } catch is CancellationError {
             } catch {
                 guard let self, !Task.isCancelled else { return }
-                self.notice = "The automatic source didn't play. Still playing from \(self.sourceLabel ?? "the last source")."
-                self.state = self.engine.currentItem == nil ? .idle : .playing
+                if let problem = error as? HitoAPI.Problem, self.handleSessionFailure(problem) { return }
+                if wasPlaying, self.engine.currentItem != nil {
+                    self.notice = "The automatic source couldn't be selected. Still playing from \(self.sourceLabel ?? "the last source")."
+                    self.state = .playing
+                    self.publish()
+                } else {
+                    self.waitForRetry(self.notice(for: error))
+                }
             }
         }
     }
@@ -532,6 +554,8 @@ final class Player {
 
     private func load(_ track: Track?) {
         guard !stopped else { return }
+        failureWalk.reset()
+        lastProgress = nil
         invalidatePrequeue(preservingWarmFor: track?.id)
         settle()
         refreshFallback()
@@ -579,26 +603,28 @@ final class Player {
         engine.pause()
         publish()
         loadArtwork(for: track)
-        loading = Task { [weak self, playback, tried] in
+        loading = Task { [weak self, playback, tried, allowingSourceFallback = fallbackEnabled] in
             do {
-                let audio = try await playback.acquire(track.id, skipping: tried)
+                let audio = try await playback.acquire(track.id, skipping: tried, allowingSourceFallback: allowingSourceFallback)
                 guard let self, !Task.isCancelled else { return }
                 self.attach(audio)
             } catch is CancellationError {
-            } catch HitoAPI.Problem.noAnswer {
-                guard let self, !Task.isCancelled else { return }
-                self.unreachable()
             } catch let Playback.Problem.notFound(reason, retryable) {
                 guard let self, !Task.isCancelled else { return }
                 self.log.info("player.not_found")
                 if !retryable || !self.retry(track) { self.skip(track, because: "\(reason).") }
-            } catch {
+            } catch Playback.Problem.noReadySource {
                 guard let self, !Task.isCancelled else { return }
                 self.log.info("player.no_source")
                 let failed = !self.tried.isEmpty
                 if !failed || !self.fallbackEnabled || !self.retry(track) {
                     self.skip(track, because: failed ? "\(track.title) didn't play from any source." : "\(track.title) has no source that plays right now.")
                 }
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                if let problem = error as? HitoAPI.Problem, self.handleSessionFailure(problem) { return }
+                self.log.info("player.control_failure")
+                self.waitForRetry(self.notice(for: error))
             }
         }
     }
@@ -634,13 +660,17 @@ final class Player {
               prequeueContext == nil, prequeued == nil,
               let target, target != queue.current?.id else { return }
         let id = UUID()
-        let task = Task { [weak self, playback] in
+        let task = Task { [weak self, playback, allowingSourceFallback = fallbackEnabled] in
             while true {
                 let audio: AudioRequest
                 do {
-                    audio = try await playback.acquire(target)
+                    audio = try await playback.acquire(target, allowingSourceFallback: allowingSourceFallback)
                 } catch {
                     guard let self, self.warming?.id == id, !Task.isCancelled else { return }
+                    if let problem = error as? HitoAPI.Problem, self.handleSessionFailure(problem) {
+                        self.warming = nil
+                        return
+                    }
                     guard let wait = self.lookahead.missed(target, Lookahead.Miss(error)) else {
                         self.warming = nil
                         self.log.info("player.prewarm_missed")
@@ -697,17 +727,20 @@ final class Player {
             let choice: StreamChoice
             do {
                 choice = try await playback.stream(audio, quality: context.quality, from: 0)
-            } catch HitoAPI.Problem.signedOut, HitoAPI.Problem.locked, HitoAPI.Problem.credentialsRequired,
-                    HitoAPI.Problem.refused(403), HitoAPI.Problem.refused(404) {
-                guard let self, !Task.isCancelled, self.prequeueContext?.id == context.id else { return }
-                self.log.info("player.next_item_quality_refused")
+            } catch let problem as HitoAPI.Problem {
+                guard let self, !Task.isCancelled, !self.stopped, self.prequeueContext?.id == context.id else { return }
+                if self.handleSessionFailure(problem) { return }
+                self.log.info("player.next_item_quality_inconclusive")
                 _ = self.lookahead.missed(context.target.id, .inconclusive)
                 self.invalidatePrequeue(resetLookahead: false)
                 return
             } catch is CancellationError {
                 return
             } catch {
-                choice = StreamChoice(url: audio.url, quality: .original, startOffset: 0, fallback: StreamChoice.originalOnly)
+                guard let self, !Task.isCancelled, !self.stopped, self.prequeueContext?.id == context.id else { return }
+                _ = self.lookahead.missed(context.target.id, .inconclusive)
+                self.invalidatePrequeue(resetLookahead: false)
+                return
             }
             guard let self, !Task.isCancelled else { return }
             guard self.prequeueContext?.id == context.id else { return }
@@ -883,7 +916,21 @@ final class Player {
         state = .loading
         publish()
         preflight = Task { [weak self, playback] in
-            let choice = (try? await playback.stream(audio, quality: quality, from: seconds)) ?? StreamChoice(url: audio.url, quality: .original, startOffset: 0, fallback: StreamChoice.originalOnly)
+            let choice: StreamChoice
+            do {
+                choice = try await playback.stream(audio, quality: quality, from: seconds)
+            } catch is CancellationError {
+                return
+            } catch let problem as HitoAPI.Problem {
+                guard let self, !Task.isCancelled, !self.stopped, self.leaseId == audio.leaseId else { return }
+                if self.handleSessionFailure(problem) { return }
+                self.waitForRetry(self.notice(for: problem))
+                return
+            } catch {
+                guard let self, !Task.isCancelled, !self.stopped, self.leaseId == audio.leaseId else { return }
+                self.waitForRetry(self.notice(for: error))
+                return
+            }
             guard let self, !Task.isCancelled, self.leaseId == audio.leaseId else { return }
             self.present(audio, choice: choice)
         }
@@ -1091,7 +1138,7 @@ final class Player {
             }
         case .giveUp:
             log.info("player.stall_gave_up")
-            unreachable()
+            waitForRetry("Hito can't reach your server. Press play to try again.")
         }
     }
 
@@ -1106,6 +1153,10 @@ final class Player {
                 renewed = try await playback.renew(audio)
             } catch is CancellationError {
                 return
+            } catch Playback.Problem.noReadySource {
+                guard let self, !Task.isCancelled, self.leaseId == audio.leaseId else { return }
+                self.log.info("player.stall_source_missing")
+                return self.recover(.nextSource)
             } catch HitoAPI.Problem.noAnswer {
                 guard let self, !Task.isCancelled, self.leaseId == audio.leaseId else { return }
                 self.log.info("player.stall_server_unreachable")
@@ -1114,7 +1165,12 @@ final class Player {
             } catch {
                 guard let self, !Task.isCancelled, self.leaseId == audio.leaseId else { return }
                 self.log.info("player.stall_rebuild_failed")
-                return self.recover(.nextSource)
+                if let problem = error as? HitoAPI.Problem, self.handleSessionFailure(problem) { return }
+                if let problem = error as? HitoAPI.Problem, problem == .refused(404) || problem == .refused(409) {
+                    return self.recover(.nextSource)
+                }
+                self.waitForRetry(self.notice(for: error))
+                return
             }
             guard let self, !Task.isCancelled, self.leaseId == audio.leaseId, self.state == .playing else { return }
             if renewed.leaseId == audio.leaseId {
@@ -1129,20 +1185,45 @@ final class Player {
         }
     }
 
-    private func unreachable() {
-        log.info("player.server_unreachable")
+    private func handleSessionFailure(_ problem: HitoAPI.Problem) -> Bool {
+        guard problem == .signedOut || problem == .locked else { return false }
+        sessionFailure?(problem)
+        return true
+    }
+
+    private func notice(for error: Error) -> String {
+        switch error as? HitoAPI.Problem {
+        case .noAnswer: "Hito can't reach your server. Press play to try again."
+        case .certificate: "The server connection isn't trusted. Check the server and try again."
+        case .refused(403): "The server denied playback. Check your access and try again."
+        case .refused(429): "The server is busy. Press play to try again."
+        case .refused(404), .refused(409): "The server couldn't confirm playback. Press play to try again."
+        case .credentialsRequired: "This source needs updated credentials. Review its connection, then press play to retry."
+        case .providerBusy: HitoAPI.Problem.providerBusyMessage
+        case .unexpected(200): "The server response couldn't be read. Press play to try again."
+        case let .unexpected(status): "The server returned an error (\(status)). Press play to try again."
+        case let .refused(status): "The server refused playback (\(status)). Press play to try again."
+        default: "The server couldn't confirm playback. Press play to try again."
+        }
+    }
+
+    private func waitForRetry(_ message: String) {
+        guard !stopped else { return }
         handoffStarting = nil
         invalidatePrequeue()
-        if let resumeAt {
-            position = resumeAt
-        } else if position > 0 {
-            resumeAt = position
-        }
+        let at = resumeAt ?? position
+        position = at
+        resumeAt = at
         retrying = nil
+        deadline?.cancel()
+        deadline = nil
+        engine.pause()
         replaceItems(with: nil)
+        releaseLease()
         state = .paused
-        notice = "Hito can't reach your server. Press play to try again."
-        checkPlayback("unreachable")
+        notice = message
+        remember()
+        checkPlayback("retry")
         publish()
     }
 
@@ -1153,7 +1234,7 @@ final class Player {
         passes = RetryPasses()
         retrying = nil
         replaceItems(with: nil)
-        if let following = queue.advance() {
+        if let following = failureWalk.advanceAfterFailure(in: &queue) {
             tried = []
             start(following)
         } else {
@@ -1167,6 +1248,7 @@ final class Player {
         guard !stopped else { return }
         guard let item, item == currentIdentity else { return }
         guard !checkpoint.isFinished else { return }
+        failureWalk.reset()
         let end = duration.isFinite && duration > 0 ? duration : listed
         if let id = heardId, let at = checkpoint.finish(at: end) { report(id, at) }
         if let following = queue.following,
@@ -1207,6 +1289,10 @@ final class Player {
     private func tick(_ seconds: Double) {
         guard !stopped, seconds.isFinite, state != .loading else { return }
         let seconds = seconds + streamOffset
+        if state == .playing, engine.rate > 0, let lastProgress, seconds > lastProgress {
+            failureWalk.reset()
+        }
+        lastProgress = seconds
         position = seconds
         if seconds > 0, handoffStarting == currentIdentity { handoffStarting = nil }
         let reported = engine.currentItem?.duration.seconds

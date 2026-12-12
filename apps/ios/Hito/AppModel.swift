@@ -204,6 +204,10 @@ final class AppModel {
             self.api = api
             let player = Player(api: api, account: account, artworkCache: artworkCache)
             self.player = player
+            player.sessionFailure = { [weak self, weak player] problem in
+                guard let self, let player else { return }
+                self.playbackSessionFailed(problem, from: player)
+            }
             Task { await player.restore() }
         case .locked:
             player?.stop()
@@ -218,6 +222,23 @@ final class AppModel {
             api = nil
             artworkCache = ArtworkCache()
             artworkRetries = ArtworkRetries()
+        }
+    }
+
+    private func playbackSessionFailed(_ problem: HitoAPI.Problem, from player: Player) {
+        guard self.player === player,
+              case let .signedIn(address, user) = step,
+              player.account == "\(address.origin.absoluteString)|\(user.id)" else { return }
+        switch problem {
+        case .signedOut:
+            _ = begin()
+            store.forgetToken(for: address)
+            step = .signIn(address, reason: "Your session ended. Sign in again.")
+        case .locked:
+            _ = begin()
+            step = .locked(address, user)
+        default:
+            break
         }
     }
 

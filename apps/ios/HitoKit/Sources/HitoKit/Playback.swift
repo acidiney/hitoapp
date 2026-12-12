@@ -183,26 +183,30 @@ public struct Playback: Sendable {
         try await api.get(["api", "v1", "recordings", recordingId, "playback-sources"], as: [Source].self)
     }
 
-    public func acquire(_ recordingId: String, skipping tried: Set<String> = []) async throws -> AudioRequest {
+    public func acquire(_ recordingId: String, skipping tried: Set<String> = [], allowingSourceFallback: Bool = true) async throws -> AudioRequest {
         do {
-            return try await prepare(recordingId, skipping: tried)
+            return try await prepare(recordingId, skipping: tried, allowingSourceFallback: allowingSourceFallback)
         } catch Problem.noReadySource {
             let lookup = try await lookup(recordingId, request: UUID())
             if case let .notFound(reason) = lookup.finding {
                 throw Problem.notFound(reason, retryable: lookup.retryable)
             }
-            return try await prepare(recordingId, skipping: tried)
+            return try await prepare(recordingId, skipping: tried, allowingSourceFallback: allowingSourceFallback)
         }
     }
 
-    public func prepare(_ recordingId: String, skipping tried: Set<String> = []) async throws -> AudioRequest {
+    public func prepare(_ recordingId: String, skipping tried: Set<String> = [], allowingSourceFallback: Bool = true) async throws -> AudioRequest {
         let sources = try await listed(recordingId)
+        var inconclusive: HitoAPI.Problem?
         for source in sources where source.ready && !tried.contains(source.id) {
             try Task.checkCancellation()
             let lease: Lease
             do {
                 lease = try await begin(Begin(recordingId: recordingId, sourceId: source.id, client: client, requestId: client.map { _ in UUID().uuidString.lowercased() }))
-            } catch HitoAPI.Problem.refused {
+            } catch HitoAPI.Problem.refused(404), HitoAPI.Problem.refused(409) {
+                continue
+            } catch HitoAPI.Problem.unexpected(502) where allowingSourceFallback {
+                inconclusive = .unexpected(502)
                 continue
             }
             return AudioRequest(
@@ -214,6 +218,7 @@ public struct Playback: Sendable {
                 headers: api.authorization
             )
         }
+        if let inconclusive { throw inconclusive }
         throw Problem.noReadySource
     }
 }

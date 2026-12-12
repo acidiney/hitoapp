@@ -80,6 +80,19 @@ import Testing
         }
     }
 
+    @Test func serverAndRateLimitPreflightFailuresPropagate() async {
+        for status in [503, 504] {
+            let fake = FakeServer(routes: [head: .text(status, "Unavailable")])
+            await #expect(throws: HitoAPI.Problem.unexpected(status)) {
+                try await playback(fake).stream(request(), quality: .high, from: 0)
+            }
+        }
+        let limited = FakeServer(routes: [head: .text(429, "Too many requests")])
+        await #expect(throws: HitoAPI.Problem.refused(429)) {
+            try await playback(limited).stream(request(), quality: .high, from: 0)
+        }
+    }
+
     @Test func eachQualityHasTheSettingsLabel() {
         #expect(StreamingQuality.allCases.map(\.title) == ["Original", "High", "Data saver"])
         #expect(StreamingQuality.allCases.map(\.choice) == ["Original", "High · AAC 256 kbit/s", "Data saver · AAC 128 kbit/s"])

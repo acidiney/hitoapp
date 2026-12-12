@@ -9,6 +9,28 @@ public struct PlayQueue: Equatable, Sendable {
         let index: Int
     }
 
+    public struct FailureWalk: Sendable {
+        private var remaining: Int?
+
+        public init() {}
+
+        public mutating func advanceAfterFailure(in queue: inout PlayQueue) -> Track? {
+            guard queue.repeatMode != .track else { return nil }
+            if remaining == nil {
+                let currentIsListed = queue.list.indices.contains(queue.position)
+                    && queue.list[queue.position].id == queue.current?.id
+                remaining = queue.list.count + queue.queued.count - (currentIsListed ? 1 : 0)
+            }
+            guard let remaining, remaining > 0, let next = queue.advance() else { return nil }
+            self.remaining = remaining - 1
+            return next
+        }
+
+        public mutating func reset() {
+            remaining = nil
+        }
+    }
+
     public private(set) var list: [Track] = []
     public private(set) var position = 0
     public private(set) var queued: [Track] = []
