@@ -100,4 +100,8 @@ public struct ProgressCheckpoint: Sendable {
         guard finished else { return }
         restart()
     }
+
+    public mutating func presentedNewItem() {
+        restart()
+    }
 }

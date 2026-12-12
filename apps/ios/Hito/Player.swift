@@ -560,7 +560,6 @@ final class Player {
 
     private func start(_ track: Track) {
         guard !stopped else { return }
-        checkpoint.resume()
         handoffStarting = nil
         lookahead = Lookahead()
         if let warm, warm.trackId == track.id, tried.isEmpty {
@@ -570,6 +569,7 @@ final class Player {
             return
         }
         dropWarm()
+        replaceItems(with: nil)
         releaseLease()
         state = .loading
         position = 0
@@ -866,10 +866,6 @@ final class Player {
         if audio.leaseId != leaseId { releaseLease() }
         if audio.sourceId != sourceId || audio.recordingId != heardId { stalls = StallWatch() }
         retrying = nil
-        if heardId != audio.recordingId {
-            heardId = audio.recordingId
-            checkpoint = ProgressCheckpoint()
-        }
         leaseId = audio.leaseId
         tried.insert(audio.sourceId)
         sourceLabel = audio.sourceLabel
@@ -927,6 +923,8 @@ final class Player {
         }
         activate()
         replaceItems(with: item)
+        heardId = audio.recordingId
+        checkpoint.presentedNewItem()
         if let resumeAt {
             self.resumeAt = nil
             position = resumeAt

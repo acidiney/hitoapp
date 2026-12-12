@@ -56,7 +56,15 @@ import Testing
         #expect(checkpoint.finish(at: 8.4) == nil)
         #expect(checkpoint.observe(8.1) == nil)
         #expect(checkpoint.settle(8.1) == nil)
-        checkpoint.resume()
+        #expect(checkpoint.isFinished)
+        checkpoint.presentedNewItem()
         #expect(checkpoint.observe(10) == 10)
+    }
+
+    @Test func aFinishedCheckpointStaysClosedUntilANewItemIsPresented() {
+        var checkpoint = ProgressCheckpoint()
+        #expect(checkpoint.finish(at: 90) == 90)
+        #expect(checkpoint.observe(15) == nil)
+        #expect(checkpoint.isFinished)
     }
 }
