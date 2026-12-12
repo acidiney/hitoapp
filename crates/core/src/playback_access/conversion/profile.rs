@@ -43,6 +43,7 @@ struct ProbedStream {
     codec_name: Option<String>,
     bit_rate: Option<String>,
 }
+#[derive(Clone)]
 pub(super) struct SourceProfile {
     codec: Option<String>,
     bits_per_second: Option<u32>,
