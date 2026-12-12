@@ -1,0 +1,31 @@
+# Hito iOS privacy policy
+
+Hito is a self-hosted music player. The person or organization operating your Hito server controls that server and its data. This policy describes the Hito iOS app; the operator may have additional policies for their service.
+
+## Information handled by your server
+
+When you sign in and use Hito, the server processes your account details, library, playlists, likes, listening history, playback progress, settings and other actions needed to provide the features you use. Your server may also store profile details and credentials for plugins you choose to connect. The server operator controls hosting, access, backups and retention. Hito does not send this information to a central Hito service.
+
+## Your device
+
+The app stores connection and session information, playback preferences and other app settings on your device so it can connect and work. Sign out removes the active local session. Removing the app may remove local app data according to iOS behavior. The app does not access your contacts or location. If you choose a profile photo, iOS presents the photo picker and the selected image is sent to your server.
+
+## Plugins and external services
+
+Plugins are separate services connected by your server. When a feature uses a plugin, relevant requests such as searches, playback requests, playlist actions or metadata lookups are sent through your server to that plugin. The plugin operator may receive information in those requests and handles it under their own policy. You and your server administrator choose which plugins to connect and which capabilities to allow.
+
+If enabled in Privacy & lock settings, artist lookup can send recording identifiers, artist links and sometimes artist names to MusicBrainz. Album cover lookup can send a MusicBrainz identifier to the configured artwork service. You can turn these lookups off in settings.
+
+## Retention and deletion
+
+Account data is kept by the server according to its configuration and operator's retention practices. You can delete listening history from Privacy & lock settings. Signing out ends this device's session but does not delete server data. To request deletion of an account or other server data, contact the person who operates your server; deletion and backup expiration depend on that operator.
+
+## Sharing
+
+Hito does not include advertising or cross-app tracking. Your data may be disclosed to the server operator and to plugins or external services involved in features you enable, as described above. The server operator may also be subject to their own legal obligations.
+
+## Contact
+
+For questions about information stored by your Hito server, contact its operator. For questions about the Hito app, use the contact information provided on the Hito project website or App Store listing.
+
+This policy may be updated when the app or its data practices change.

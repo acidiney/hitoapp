@@ -26,6 +26,7 @@ enum SettingsPage: Hashable {
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var search = ""
+    @State private var showingPrivacyPolicy = false
 
     private var sections: [(page: SettingsPage, title: String, detail: String)] {
         let admin: Bool = if case let .signedIn(_, user) = model.step { user.admin } else { false }
@@ -57,11 +58,22 @@ struct SettingsView: View {
                     account(user)
                     rows.padding(.top, -8)
                 }
+                Button { showingPrivacyPolicy = true } label: {
+                    HStack {
+                        Text("Privacy policy").font(Theme.bodyMedium)
+                        Spacer()
+                        Icon("chevron-right", size: 16).foregroundStyle(Theme.quiet)
+                    }
+                    .frame(minHeight: 52)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
         }
         .scrollIndicators(.hidden)
+        .sheet(isPresented: $showingPrivacyPolicy) { PrivacyPolicyView() }
     }
 
     private func account(_ user: User) -> some View {
