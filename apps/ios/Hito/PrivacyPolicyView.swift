@@ -20,7 +20,7 @@ struct PrivacyPolicyView: View {
                     section("Advertising and tracking", "The Hito iOS app does not include advertising or use data for cross-app tracking.")
                     section("Contact", "For private questions or requests about data on your server, contact its operator. Do not post passwords, session details, private URLs, account information or other sensitive material in public issues. For non-sensitive app reports or feedback, use this public issues page.")
                     if let issuesURL = URL(string: "https://github.com/acidiney/hitoapp/issues") {
-                        Link("Hito project issues", destination: issuesURL)
+                        SwiftUI.Link("Hito project issues", destination: issuesURL)
                             .font(Theme.smallStrong)
                             .foregroundStyle(Theme.focus)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)

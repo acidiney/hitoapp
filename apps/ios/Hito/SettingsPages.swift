@@ -532,22 +532,24 @@ struct AboutView: View {
             VStack(alignment: .leading, spacing: 28) {
                 SettingsGroup(title: "This app") {
                     SettingRow(title: "Version", detail: version, divided: false) { EmptyView() }
-                    Link(destination: URL(string: "https://github.com/acidiney/hitoapp/blob/36c5f81f4ee0360b0a09f8e6f4793ee558d6cbdb/docs/guide/ios-support.md")!) {
-                        HStack(spacing: 12) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Hito support").font(Theme.bodyMedium).foregroundStyle(Theme.text)
-                                Text("Connection, account, playback and privacy help. Report non-sensitive issues.")
-                                    .font(Theme.small).foregroundStyle(Theme.quiet)
+                    if let supportURL = URL(string: "https://github.com/acidiney/hitoapp/blob/36c5f81f4ee0360b0a09f8e6f4793ee558d6cbdb/docs/guide/ios-support.md") {
+                        SwiftUI.Link(destination: supportURL) {
+                            HStack(spacing: 12) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Hito support").font(Theme.bodyMedium).foregroundStyle(Theme.text)
+                                    Text("Connection, account, playback and privacy help. Report non-sensitive issues.")
+                                        .font(Theme.small).foregroundStyle(Theme.quiet)
+                                }
+                                Spacer(minLength: 8)
+                                Icon("chevron-right", size: 16).foregroundStyle(Theme.quiet)
                             }
-                            Spacer(minLength: 8)
-                            Icon("chevron-right", size: 16).foregroundStyle(Theme.quiet)
+                            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                            .contentShape(Rectangle())
                         }
-                        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Hito support")
+                        .accessibilityHint("Open connection, account, playback and privacy help")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Hito support")
-                    .accessibilityHint("Open connection, account, playback and privacy help")
                 }
                 if case let .signedIn(address, _) = model.step {
                     SettingsGroup(title: "Server") {
