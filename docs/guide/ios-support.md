@@ -5,7 +5,7 @@ The app is in development. It connects to your Hito server and does not keep a m
 ## Connect to your server
 
 1. Connect your iPhone or iPad to the same home network as your server, or to the VPN that reaches it.
-2. In Hito, select **Connect to a server**. Enter the same address you use to open Hito in a browser, including its port if it has one. You can leave off `https://` or `http://`; without a scheme, Hito tries HTTPS first.
+2. In Hito, select **Connect to a server**. Enter the same address you use to open Hito in a browser, including its port if it has one. You can leave off `https://` or `http://`. Without a scheme, Hito tries HTTPS first.
 3. If Hito says **This connection is not encrypted**, the server is using HTTP. Your password and session are not protected in transit on that connection. Continue only if you understand and trust the network, such as your own secured home network or VPN.
 
 If Hito cannot connect, check that the server is running and that its address opens in Safari on your iPhone or iPad. Check the hostname, port and VPN connection. If Safari works but Hito reports that the certificate can't be checked, ask the server operator to configure a certificate trusted by iOS. Hito will not send your password to a server with an untrusted certificate.
