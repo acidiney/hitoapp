@@ -305,7 +305,7 @@ struct DeleteMyAccountSheet: View {
                 }
                 Text("Enter your password and type \(user.username) to confirm.").font(Theme.small).foregroundStyle(Theme.quiet)
                 SecureField("Current password", text: $password)
-                    .textContentType(.oneTimeCode)
+                    .textContentType(nil)
                     .accessibilityLabel("Current password")
                     .padding(.horizontal, 16).frame(minHeight: 48).background(Capsule().fill(Theme.ground))
                     .disabled(working)
