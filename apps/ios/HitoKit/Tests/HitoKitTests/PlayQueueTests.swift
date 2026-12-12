@@ -107,6 +107,31 @@ import Testing
         #expect(queue.following?.id == "c")
     }
 
+    @Test func theProductionFollowingTrackChangesWhenAQueueEditInvalidatesTheStagedTarget() throws {
+        var queue = PlayQueue()
+        queue.start(tracks, at: 0, from: "Fixture Album")
+        let current = try #require(queue.current?.id)
+        let staged = try #require(queue.following)
+        #expect(staged.id == "b")
+        queue.playNext(track("x"))
+        #expect(queue.current?.id == current)
+        #expect(queue.following?.id == "x")
+        #expect(queue.following != staged)
+
+        queue.clearUpcoming()
+        #expect(queue.current?.id == current)
+        #expect(queue.following == nil)
+    }
+
+    @Test func advancingAtEndPromotesTheProductionFollowingTrackExactlyOnce() throws {
+        var queue = PlayQueue()
+        queue.start(tracks, at: 0, from: "Fixture Album")
+        let staged = try #require(queue.following)
+        #expect(queue.advance() == staged)
+        #expect(queue.current == staged)
+        #expect(queue.advance()?.id == "c")
+    }
+
     @Test func upcomingTracksAreInTheOrderTheQueueAdvancesThrough() {
         var queue = PlayQueue()
         queue.start(tracks, at: 1, from: "Fixture Album")
