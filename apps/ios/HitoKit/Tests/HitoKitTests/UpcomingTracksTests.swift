@@ -259,6 +259,8 @@ import Testing
         #expect(first.hasPrefix("ios-"))
         #expect((1...64).contains(first.count))
         #expect(first.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-_.:".contains($0)) })
+        UpcomingTracks.clearClientTag(defaults: defaults, account: "http://server|u1")
+        #expect(UpcomingTracks.clientTag(defaults: defaults, account: "http://server|u1") != first)
     }
 }
 

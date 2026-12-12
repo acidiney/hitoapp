@@ -132,6 +132,7 @@ final class AppModel {
 
     func signOut() {
         guard case let .signedIn(address, _) = step else { return }
+        _ = begin()
         let token = store.token(for: address)
         store.forgetToken(for: address)
         step = .signIn(address, reason: "You signed out.")
@@ -192,6 +193,7 @@ final class AppModel {
             artworkCache = ArtworkCache()
             artworkRetries = ArtworkRetries()
             artworkSessionID = UUID()
+            artworkSessionID = UUID()
             let api = HitoAPI(address: address, token: token)
             self.api = api
             let player = Player(api: api, account: "\(address.origin.absoluteString)|\(user.id)", artworkCache: artworkCache)
@@ -251,6 +253,7 @@ final class AppModel {
         artworkCache = ArtworkCache()
         artworkRetries = ArtworkRetries()
         artworkSessionID = UUID()
+        _ = begin()
         step = .signIn(address, reason: "Your account was deleted.")
     }
 
@@ -260,26 +263,46 @@ final class AppModel {
         let status: LockStatus?
         do {
             status = try await account.recordActivity(at: address, token: token)
-            serverUnreachable = false
         } catch AccountSession.Problem.locked {
             status = LockStatus(pinEnabled: true, idleMinutes: 0, locked: true)
-            serverUnreachable = false
+        } catch AccountSession.Problem.signedOut {
+            guard current == generation,
+                  case let .signedIn(activeAddress, activeUser) = step,
+                  activeAddress == address, activeUser.id == user.id else { return }
+            store.forgetToken(for: address)
+            step = .signIn(address, reason: "Your session ended. Sign in again.")
+            return
         } catch {
-            status = nil
+            guard current == generation,
+                  case let .signedIn(activeAddress, activeUser) = step,
+                  activeAddress == address, activeUser.id == user.id else { return }
             serverUnreachable = true
+            return
         }
+        guard current == generation,
+              case let .signedIn(activeAddress, activeUser) = step,
+              activeAddress == address, activeUser.id == user.id else { return }
+        serverUnreachable = false
         if let status, status.locked, current == generation, case .signedIn(address, _) = step {
             step = .locked(address, user)
         }
     }
 
     func unlock(pin: String) async throws -> Bool {
-        guard case let .locked(address, user) = step, let token = store.token(for: address) else { return false }
+        guard case let .locked(address, _) = step, let token = store.token(for: address) else { return false }
         let current = generation
         switch try await account.unlock(at: address, token: token, pin: pin) {
         case .unlocked:
             guard current == generation, case .locked(address, _) = step else { return false }
-            let currentUser = try await account.currentUser(at: address, token: token)
+            let currentUser: User
+            do {
+                currentUser = try await account.currentUser(at: address, token: token)
+            } catch AccountSession.Problem.signedOut {
+                guard current == generation, case .locked(address, _) = step else { return false }
+                store.forgetToken(for: address)
+                step = .signIn(address, reason: "Your session ended. Sign in again.")
+                return true
+            }
             guard current == generation, case .locked(address, _) = step else { return false }
             store.use(address, user: currentUser)
             recent = store.recent
@@ -288,6 +311,7 @@ final class AppModel {
         case .wrongPin:
             return false
         case .signedOut:
+            guard current == generation, case .locked(address, _) = step else { return false }
             store.forgetToken(for: address)
             step = .signIn(address, reason: "Too many wrong PINs. Sign in again.")
             return true
@@ -295,9 +319,12 @@ final class AppModel {
     }
 
     func signOutWhileLocked() {
-        guard case let .locked(address, user) = step else { return }
-        step = .signedIn(address, user)
-        signOut()
+        guard case let .locked(address, _) = step else { return }
+        _ = begin()
+        let token = store.token(for: address)
+        store.forgetToken(for: address)
+        step = .signIn(address, reason: "You signed out.")
+        if let token { endSession(token, at: address) }
     }
 
     private func proceed(_ found: FoundServer) {

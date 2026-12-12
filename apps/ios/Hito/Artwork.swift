@@ -18,6 +18,9 @@ actor ArtworkCache {
 
     func image(_ request: URLRequest) async -> UIImage? {
         guard let url = request.url else { return nil }
+        var request = request
+        request.httpShouldHandleCookies = false
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         if let image = memory.object(forKey: url as NSURL) { return image }
         if missing.contains(url) { return nil }
         if let running = pending[url] { return await running.value }
@@ -129,10 +132,14 @@ struct Cover: View {
                 image = nil
                 guard let api = model.api else { return }
                 let request = api.request(path)
-                image = await model.artworkCache.image(request)
+                let cached = await model.artworkCache.image(request)
+                guard !Task.isCancelled else { return }
+                image = cached
                 guard !Task.isCancelled, image == nil, let subject, await model.artworkRetries.fetched(subject, api: api), !Task.isCancelled else { return }
                 await model.artworkCache.forget(request)
-                image = await model.artworkCache.image(request)
+                let fetched = await model.artworkCache.image(request)
+                guard !Task.isCancelled else { return }
+                image = fetched
             }
     }
 

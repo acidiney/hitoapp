@@ -119,6 +119,10 @@ public struct UpcomingTracks: Sendable {
 
     static func tagKey(_ account: String) -> String { "app.hito.upcoming-client.\(account)" }
 
+    public static func clearClientTag(defaults: UserDefaults = .standard, account: String) {
+        defaults.removeObject(forKey: tagKey(account))
+    }
+
     public static func clientTag(defaults: UserDefaults = .standard, account: String) -> String {
         if let saved = defaults.string(forKey: tagKey(account)) { return saved }
         let made = "ios-\(UUID().uuidString.lowercased())"

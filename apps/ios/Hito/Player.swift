@@ -473,6 +473,8 @@ final class Player {
         stop()
         memory.forget()
         StreamingQuality.clearPreferred(account: account)
+        LyricChoices.clearAccountPreferences(account: account)
+        UpcomingTracks.clearClientTag(account: account)
     }
 
     private func load(_ track: Track?) {
@@ -645,13 +647,29 @@ final class Player {
 
     private func present(_ audio: AudioRequest, choice: StreamChoice) {
         guard !stopped else { return }
+        guard let cookie = audio.sessionCookie(for: choice.url, api: api) else {
+            log.error("player.audio_auth_scope_rejected")
+            if let track = queue.current {
+                notice = "Hito couldn't safely authorize audio for \(track.title)."
+                engine.pause()
+                engine.replaceCurrentItem(with: nil)
+                releaseLease()
+                if SourceFallback.allows(tried: tried.count, enabled: fallbackEnabled) {
+                    start(track)
+                    notice = "Hito couldn't safely authorize audio for \(track.title). Trying the next source."
+                } else {
+                    skip(track, because: "Hito couldn't safely authorize audio for \(track.title).")
+                }
+            }
+            return
+        }
         streamOffset = choice.startOffset
         streamQuality = choice.quality
         if let fallback = choice.fallback {
             notice = fallback
             log.info("player.quality_fallback")
         }
-        let asset = AVURLAsset(url: choice.url, options: ["AVURLAssetHTTPHeaderFieldsKey": audio.headers])
+        let asset = AVURLAsset(url: choice.url, options: [AVURLAssetHTTPCookiesKey: [cookie]])
         let item = AVPlayerItem(asset: asset)
         let identity = ObjectIdentifier(item)
         itemStatus = item.observe(\.status) { [weak self] item, _ in

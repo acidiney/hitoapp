@@ -7,6 +7,32 @@ public struct AudioRequest: Equatable, Sendable {
     public let sourceLabel: String
     public let url: URL
     public let headers: [String: String]
+
+    public func sessionCookie(for assetURL: URL, api: HitoAPI) -> HTTPCookie? {
+        guard UUID(uuidString: leaseId) != nil,
+              api.address.isSameServer(as: assetURL),
+              api.address.isSameServer(as: url),
+              assetURL.user == nil, assetURL.password == nil, assetURL.fragment == nil,
+              url.user == nil, url.password == nil, url.fragment == nil,
+              url.path == api.address.url(["api", "v1", "playback", "leases", leaseId, "audio"]).path,
+              assetURL.path == api.address.url(["api", "v1", "playback", "leases", leaseId, "audio"]).path,
+              headers == api.authorization else { return nil }
+        let token = api.token
+        guard !token.isEmpty else { return nil }
+        let port = String(assetURL.port ?? (assetURL.scheme == "https" ? 443 : 80))
+        var properties: [HTTPCookiePropertyKey: Any] = [
+            .name: "hito_session",
+            .value: token,
+            .path: assetURL.path,
+            .version: "1",
+            .port: port,
+            .originURL: api.address.origin,
+            .discard: "TRUE",
+            HTTPCookiePropertyKey("HttpOnly"): "TRUE",
+        ]
+        if assetURL.scheme == "https" { properties[.secure] = "TRUE" }
+        return HTTPCookie(properties: properties)
+    }
 }
 
 public struct PlaybackSource: Equatable, Identifiable, Sendable {

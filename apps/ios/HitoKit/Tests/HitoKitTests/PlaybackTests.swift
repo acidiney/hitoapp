@@ -257,4 +257,39 @@ import Testing
         let fake = FakeServer(routes: [:], failures: ["http://192.168.1.20:8080": URLError(.cannotConnectToHost)])
         await #expect(throws: HitoAPI.Problem.noAnswer) { try await playback(fake).renew(audio) }
     }
+
+    @Test func playbackCookieIsBoundToTheServerOriginAndLeasePath() throws {
+        let address = try ServerAddressInput(parsing: "https://music.example:9443").candidates[0]
+        let lease = "6f0b7c1e-0000-4000-8000-000000000001"
+        let url = address.url(["api", "v1", "playback", "leases", lease, "audio"])
+        let audio = AudioRequest(leaseId: lease, recordingId: "r1", sourceId: "s1", sourceLabel: "Service", url: url, headers: ["Authorization": "Bearer session-secret"])
+        let api = HitoAPI(address: address, token: "session-secret")
+
+        let cookie = try #require(audio.sessionCookie(for: url, api: api))
+        #expect(cookie.name == "hito_session")
+        #expect(cookie.value == "session-secret")
+        #expect(cookie.domain == "music.example")
+        #expect(cookie.path == "/api/v1/playback/leases/\(lease)/audio")
+        #expect(cookie.isSecure)
+        #expect(cookie.isSessionOnly)
+        #expect(cookie.portList == [9443])
+
+        let wrongHost = ServerAddress(origin: URL(string: "https://other.example:9443")!)
+        let wrongPort = ServerAddress(origin: URL(string: "https://music.example:9444")!)
+        #expect(audio.sessionCookie(for: wrongHost.url(["api", "v1", "playback", "leases", lease, "audio"]), api: api) == nil)
+        #expect(audio.sessionCookie(for: wrongPort.url(["api", "v1", "playback", "leases", lease, "audio"]), api: api) == nil)
+    }
+
+    @Test func playbackCookieRejectsAUrlOutsideTheExactLeasePathOrWithoutMatchingAuthorization() throws {
+        let address = try ServerAddressInput(parsing: "http://music.example:8080").candidates[0]
+        let lease = "6f0b7c1e-0000-4000-8000-000000000001"
+        let url = address.url(["api", "v1", "playback", "leases", lease, "audio", "other"])
+        let wrongPath = AudioRequest(leaseId: lease, recordingId: "r1", sourceId: "s1", sourceLabel: "Service", url: url, headers: ["Authorization": "Bearer session-secret"])
+        let api = HitoAPI(address: address, token: "session-secret")
+        #expect(wrongPath.sessionCookie(for: url, api: api) == nil)
+
+        let validURL = address.url(["api", "v1", "playback", "leases", lease, "audio"])
+        let wrongAuthorization = AudioRequest(leaseId: lease, recordingId: "r1", sourceId: "s1", sourceLabel: "Service", url: validURL, headers: ["Authorization": "Bearer another-secret"])
+        #expect(wrongAuthorization.sessionCookie(for: validURL, api: api) == nil)
+    }
 }

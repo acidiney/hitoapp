@@ -284,4 +284,8 @@ public struct LyricChoices: Sendable {
     public static func setAutomatic(_ on: Bool, defaults: UserDefaults = .standard, account: String) {
         defaults.set(on ? "on" : "off", forKey: automaticKey(account))
     }
+
+    public static func clearAccountPreferences(defaults: UserDefaults = .standard, account: String) {
+        defaults.removeObject(forKey: automaticKey(account))
+    }
 }
