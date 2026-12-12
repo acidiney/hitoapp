@@ -203,9 +203,16 @@ struct PrivacyView: View {
                                 await save { self.settings?.artistLookup = try await $0.saveLookup(.artistLookup, on).artistLookup }
                             }
                         }
-                        SettingRow(title: "Fetch album covers", detail: "Uses only a MusicBrainz identifier.") {
+                        SettingRow(title: "Fetch album covers", detail: "Uses only a MusicBrainz identifier.", divided: settings.automaticServiceSearch != nil) {
                             Switch(on: settings.artwork, label: "Fetch album covers") { on in
                                 await save { self.settings?.artwork = try await $0.saveLookup(.artwork, on).artwork }
+                            }
+                        }
+                        if let automaticServiceSearch = settings.automaticServiceSearch {
+                            SettingRow(title: "Search connected services", detail: "Sends search text and album track details to connected plugins.") {
+                                Switch(on: automaticServiceSearch, label: "Search connected services") { on in
+                                    await save { self.settings?.automaticServiceSearch = try await $0.saveLookup(.serviceSearch, on).automaticServiceSearch }
+                                }
                             }
                         }
                     }
@@ -339,6 +346,7 @@ struct OutlineButton: View {
 }
 
 struct Switch: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let on: Bool
     let label: String
     let change: (Bool) async -> Void
@@ -346,8 +354,9 @@ struct Switch: View {
 
     var body: some View {
         Button {
+            guard !saving else { return }
+            saving = true
             Task {
-                saving = true
                 await change(!on)
                 saving = false
             }
@@ -359,7 +368,7 @@ struct Switch: View {
             .frame(width: 44, height: 26)
             .frame(minHeight: 44)
             .opacity(saving ? 0.6 : 1)
-            .animation(.snappy(duration: 0.18), value: on)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: on)
         }
         .buttonStyle(.plain)
         .disabled(saving)

@@ -6,13 +6,15 @@ public struct PrivacySettings: Equatable, Sendable {
     public var history: Bool
     public var artistLookup: Bool
     public var artwork: Bool
+    public var automaticServiceSearch: Bool?
 
-    public init(pinEnabled: Bool, idleMinutes: Int, history: Bool, artistLookup: Bool, artwork: Bool) {
+    public init(pinEnabled: Bool, idleMinutes: Int, history: Bool, artistLookup: Bool, artwork: Bool, automaticServiceSearch: Bool? = nil) {
         self.pinEnabled = pinEnabled
         self.idleMinutes = idleMinutes
         self.history = history
         self.artistLookup = artistLookup
         self.artwork = artwork
+        self.automaticServiceSearch = automaticServiceSearch
     }
 }
 
@@ -20,6 +22,7 @@ public struct Privacy: Sendable {
     public enum Lookup: String, Sendable {
         case artistLookup = "automatic_artist_lookup"
         case artwork = "automatic_artwork"
+        case serviceSearch = "automatic_service_search"
     }
 
     struct Lock: Decodable {
@@ -62,10 +65,12 @@ public struct Privacy: Sendable {
     public struct Lookups: Decodable, Sendable {
         public let artistLookup: Bool
         public let artwork: Bool
+        public let automaticServiceSearch: Bool?
 
         enum CodingKeys: String, CodingKey {
             case artistLookup = "automatic_artist_lookup"
             case artwork = "automatic_artwork"
+            case automaticServiceSearch = "automatic_service_search"
         }
     }
 
@@ -84,7 +89,7 @@ public struct Privacy: Sendable {
         async let history = api.get(["api", "v1", "history", "preferences"], as: History.self)
         async let lookups = api.get(["api", "v1", "metadata", "settings"], as: Lookups.self)
         let (pin, saved, automatic) = try await (lock, history, lookups)
-        return PrivacySettings(pinEnabled: pin.pinEnabled, idleMinutes: pin.idleMinutes, history: saved.enabled, artistLookup: automatic.artistLookup, artwork: automatic.artwork)
+        return PrivacySettings(pinEnabled: pin.pinEnabled, idleMinutes: pin.idleMinutes, history: saved.enabled, artistLookup: automatic.artistLookup, artwork: automatic.artwork, automaticServiceSearch: automatic.automaticServiceSearch)
     }
 
     public func saveLock(pin: String?, idleMinutes: Int, password: String) async throws -> LockState {
