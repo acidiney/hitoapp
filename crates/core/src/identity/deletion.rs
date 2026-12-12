@@ -17,13 +17,8 @@ impl Identity {
         let current_hash = self
             .confirm_password(actor, request.current_password)
             .await?;
-        self.erase_account(
-            actor,
-            actor.id(),
-            &request.username,
-            Some(&current_hash),
-        )
-        .await
+        self.erase_account(actor, actor.id(), &request.username, Some(&current_hash))
+            .await
     }
 
     #[tracing::instrument(level = "info", skip_all, err(Debug), fields(operation = "account_delete", request_id = %Uuid::new_v4()))]
