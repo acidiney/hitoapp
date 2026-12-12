@@ -288,7 +288,8 @@ struct MiniPlayer: View {
                                 Text(player.subtitle)
                                     .font(Theme.small)
                                     .foregroundStyle(player.notice == nil ? Theme.soft : Theme.warning)
-                                    .lineLimit(1)
+                                    .lineLimit(player.notice == nil ? 1 : 3)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                             Spacer(minLength: 0)
                         }
@@ -297,6 +298,7 @@ struct MiniPlayer: View {
                     .buttonStyle(.plain)
                     .contextMenu { GoToMenu(routes: routes, go: go) }
                     .accessibilityLabel("\(track.title), \(track.artist). Open now playing")
+                    .accessibilityValue(player.notice ?? "")
                     PlayButton(player: player, size: 44)
                     IconButton(icon: "next", label: "Next track", glyph: 20, action: player.next)
                         .disabled(!player.queue.hasNext)
