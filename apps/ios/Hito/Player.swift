@@ -50,6 +50,7 @@ final class Player {
     private let playback: Playback
     private let likes: Likes
     private let api: HitoAPI
+    private let artworkCache: ArtworkCache
     private let engine = AVPlayer()
     private let log = Logger(subsystem: "app.hito", category: "player")
     private var loading: Task<Void, Never>?
@@ -64,6 +65,8 @@ final class Player {
     private var observers: [NSObjectProtocol] = []
     private var itemStatus: NSKeyValueObservation?
     private var artworkTask: Task<Void, Never>?
+    private var stopped = false
+    private var remoteTargets: [(MPRemoteCommand, Any)] = []
     private var warm: (trackId: String, audio: AudioRequest)?
     private var warming: (task: Task<Void, Never>, id: UUID)?
     private var lookahead = Lookahead()
@@ -80,9 +83,10 @@ final class Player {
 
     let account: String
 
-    init(api: HitoAPI, account: String) {
+    init(api: HitoAPI, account: String, artworkCache: ArtworkCache) {
         self.api = api
         self.account = account
+        self.artworkCache = artworkCache
         memory = QueueMemory(account: account)
         let previousClient = UserDefaults.standard.string(forKey: Self.leaseClientKey)
         let client = "ios-\(UUID().uuidString.lowercased())"
@@ -126,11 +130,13 @@ final class Player {
     }
 
     private func announce() {
+        guard !stopped else { return }
         pace.want(Announcement(queue: queue, playing: state != .idle), at: .now)
         scheduleAnnouncement()
     }
 
     private func scheduleAnnouncement() {
+        guard !stopped else { return }
         announcing?.cancel()
         announcing = nil
         guard let due = pace.due else { return }
@@ -160,6 +166,7 @@ final class Player {
             let elapsed = Int((ContinuousClock.now - started) / .milliseconds(1))
             log.info("player.upcoming_announced outcome=\(String(describing: outcome), privacy: .public) playing=\(announcement.current != nil, privacy: .public) upcoming=\(announcement.upcoming.count, privacy: .public) ms=\(elapsed, privacy: .public)")
             guard let self else { return }
+            guard !self.stopped else { return }
             self.pace.finished(outcome, at: .now)
             self.scheduleAnnouncement()
         }
@@ -173,9 +180,9 @@ final class Player {
     }
 
     func restore() async {
-        guard queue.current == nil, let stored = memory.load() else { return }
+        guard !stopped, queue.current == nil, let stored = memory.load() else { return }
         guard let found = try? await Library(api: api).lookup(Array(Set(stored.ids))),
-              let restored = stored.restore(found), queue.current == nil else { return }
+              let restored = stored.restore(found), !stopped, queue.current == nil else { return }
         queue.start(restored.tracks, at: restored.index, from: restored.context)
         position = restored.position
         duration = Double(restored.tracks[restored.index].durationMs) / 1000
@@ -224,6 +231,7 @@ final class Player {
     }
 
     func toggle() {
+        guard !stopped else { return }
         switch state {
         case .playing:
             state = .paused
@@ -239,6 +247,11 @@ final class Player {
             load(queue.current)
         case .loading:
             loading?.cancel()
+            preflight?.cancel()
+            preflight = nil
+            engine.pause()
+            engine.replaceCurrentItem(with: nil)
+            releaseLease()
             retrying = nil
             state = .idle
         default:
@@ -248,12 +261,14 @@ final class Player {
     }
 
     func next() {
+        guard !stopped else { return }
         resumeAt = nil
         guard let track = moveOn(.chosen).next else { return }
         load(track)
     }
 
     func previous() {
+        guard !stopped else { return }
         resumeAt = nil
         if queue.preceding(at: position) == nil || queue.back() == nil {
             seek(to: 0)
@@ -263,6 +278,7 @@ final class Player {
     }
 
     func seek(to seconds: Double) {
+        guard !stopped else { return }
         position = seconds
         if streamQuality != .original, let playingAudio, playingAudio.leaseId == leaseId {
             resumeAt = seconds
@@ -363,6 +379,7 @@ final class Player {
     }
 
     func play(source id: String) {
+        guard !stopped else { return }
         guard let track = queue.current else { return }
         loading?.cancel()
         notice = nil
@@ -385,6 +402,7 @@ final class Player {
     }
 
     func useAutomaticSource() {
+        guard !stopped else { return }
         guard let track = queue.current, pickedSource else { return }
         loading?.cancel()
         notice = nil
@@ -415,9 +433,34 @@ final class Player {
     }
 
     func stop() {
+        guard !stopped else { return }
+        stopped = true
+        stopPlayback()
+        for (command, target) in remoteTargets { command.removeTarget(target) }
+        remoteTargets = []
+        engineStatus = nil
+        itemStatus = nil
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+        observers = []
+        if let ticker { engine.removeTimeObserver(ticker); self.ticker = nil }
+        network.cancel()
+    }
+
+    private func stopPlayback() {
         settle()
         loading?.cancel()
+        loading = nil
+        preflight?.cancel()
+        preflight = nil
+        artworkTask?.cancel()
+        artworkTask = nil
+        deadline?.cancel()
+        deadline = nil
+        announcing?.cancel()
+        announcing = nil
+        pace.want(Announcement(queue: queue, playing: false), at: .now)
         dropWarm()
+        engine.pause()
         engine.replaceCurrentItem(with: nil)
         releaseLease()
         state = .idle
@@ -426,7 +469,14 @@ final class Player {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
+    func clearAccountData() {
+        stop()
+        memory.forget()
+        StreamingQuality.clearPreferred(account: account)
+    }
+
     private func load(_ track: Track?) {
+        guard !stopped else { return }
         settle()
         refreshFallback()
         defer { remember() }
@@ -435,7 +485,7 @@ final class Player {
         passes = RetryPasses()
         retrying = nil
         notice = nil
-        guard let track else { return stop() }
+        guard let track else { return stopPlayback() }
         start(track)
     }
 
@@ -452,6 +502,7 @@ final class Player {
     }
 
     private func start(_ track: Track) {
+        guard !stopped else { return }
         lookahead = Lookahead()
         if let warm, warm.trackId == track.id, tried.isEmpty {
             self.warm = nil
@@ -578,6 +629,7 @@ final class Player {
     }
 
     private func stream(_ audio: AudioRequest, from seconds: Double) {
+        guard !stopped else { return }
         let quality = StreamingQuality.preferred(account: account)
         let original = StreamChoice(url: audio.url, quality: .original, startOffset: 0, fallback: nil)
         preflight?.cancel()
@@ -592,6 +644,7 @@ final class Player {
     }
 
     private func present(_ audio: AudioRequest, choice: StreamChoice) {
+        guard !stopped else { return }
         streamOffset = choice.startOffset
         streamQuality = choice.quality
         if let fallback = choice.fallback {
@@ -704,6 +757,7 @@ final class Player {
     }
 
     private func checkPlayback(_ trigger: String) {
+        guard !stopped else { return }
         let now = ContinuousClock.now
         let before = stalls.engine
         stalls.observe(truth(), at: now)
@@ -742,6 +796,7 @@ final class Player {
     }
 
     private func stopped(_ item: ObjectIdentifier?) {
+        guard !stopped else { return }
         guard let item, item == currentIdentity else { return }
         guard state == .playing else { return failed(item) }
         log.info("player.item_failed")
@@ -835,6 +890,7 @@ final class Player {
     }
 
     private func ended(_ item: ObjectIdentifier?) {
+        guard !stopped else { return }
         guard let item, item == currentIdentity else { return }
         let move = moveOn(.ended)
         if let following = move.next {
@@ -850,6 +906,7 @@ final class Player {
     }
 
     private func interrupted(ended: Bool, resume: Bool) {
+        guard !stopped else { return }
         if !ended, state == .playing {
             state = .paused
             settle()
@@ -861,7 +918,7 @@ final class Player {
     }
 
     private func tick(_ seconds: Double) {
-        guard seconds.isFinite, state != .loading else { return }
+        guard !stopped, seconds.isFinite, state != .loading else { return }
         let seconds = seconds + streamOffset
         position = seconds
         let reported = engine.currentItem?.duration.seconds
@@ -892,11 +949,13 @@ final class Player {
     private var artwork: MPMediaItemArtwork?
 
     private func loadArtwork(for track: Track) {
+        guard !stopped else { return }
         artwork = nil
         artworkTask?.cancel()
         artworkTask = Task { [weak self, api] in
-            guard let image = await ArtworkCache.shared.image(api.request(track.artworkPath)) else { return }
-            guard let self, !Task.isCancelled, self.queue.current?.id == track.id else { return }
+            guard let self else { return }
+            guard let image = await self.artworkCache.image(api.request(track.artworkPath)) else { return }
+            guard !self.stopped, !Task.isCancelled, self.queue.current?.id == track.id else { return }
             self.artwork = Self.lockScreenArtwork(image)
             self.publish()
         }
@@ -907,6 +966,10 @@ final class Player {
     }
 
     private func publish() {
+        guard !stopped else {
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            return
+        }
         guard let track = queue.current else {
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             return
@@ -926,30 +989,30 @@ final class Player {
 
     private func connectRemote() {
         let center = MPRemoteCommandCenter.shared()
-        center.playCommand.addTarget { [weak self] _ in
-            MainActor.assumeIsolated { if self?.state == .paused { self?.toggle() } }
+        remoteTargets.append((center.playCommand, center.playCommand.addTarget { [weak self] _ in
+            MainActor.assumeIsolated { if let self, !self.stopped, self.state == .paused { self.toggle() } }
             return .success
-        }
-        center.pauseCommand.addTarget { [weak self] _ in
-            MainActor.assumeIsolated { if self?.state == .playing { self?.toggle() } }
+        }))
+        remoteTargets.append((center.pauseCommand, center.pauseCommand.addTarget { [weak self] _ in
+            MainActor.assumeIsolated { if let self, !self.stopped, self.state == .playing { self.toggle() } }
             return .success
-        }
-        center.togglePlayPauseCommand.addTarget { [weak self] _ in
-            MainActor.assumeIsolated { self?.toggle() }
+        }))
+        remoteTargets.append((center.togglePlayPauseCommand, center.togglePlayPauseCommand.addTarget { [weak self] _ in
+            MainActor.assumeIsolated { if let self, !self.stopped { self.toggle() } }
             return .success
-        }
-        center.nextTrackCommand.addTarget { [weak self] _ in
-            MainActor.assumeIsolated { self?.next() }
+        }))
+        remoteTargets.append((center.nextTrackCommand, center.nextTrackCommand.addTarget { [weak self] _ in
+            MainActor.assumeIsolated { if let self, !self.stopped { self.next() } }
             return .success
-        }
-        center.previousTrackCommand.addTarget { [weak self] _ in
-            MainActor.assumeIsolated { self?.previous() }
+        }))
+        remoteTargets.append((center.previousTrackCommand, center.previousTrackCommand.addTarget { [weak self] _ in
+            MainActor.assumeIsolated { if let self, !self.stopped { self.previous() } }
             return .success
-        }
-        center.changePlaybackPositionCommand.addTarget { [weak self] event in
+        }))
+        remoteTargets.append((center.changePlaybackPositionCommand, center.changePlaybackPositionCommand.addTarget { [weak self] event in
             guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
-            MainActor.assumeIsolated { self?.seek(to: event.positionTime) }
+            MainActor.assumeIsolated { if let self, !self.stopped { self.seek(to: event.positionTime) } }
             return .success
-        }
+        }))
     }
 }

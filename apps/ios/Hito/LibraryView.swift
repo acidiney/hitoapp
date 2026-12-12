@@ -757,7 +757,7 @@ struct AlbumView: View {
         case .play: model.player?.play(playable, at: 0, from: album.title)
         case .playNext: tracks.forEach { model.player?.playNext($0) }
         case .chooseArtist: choosingArtist = true
-        case .retryArtwork: ArtworkRetries.shared.retry(album.artworkPath)
+        case .retryArtwork: model.artworkRetries.retry(album.artworkPath)
         default: break
         }
     }

@@ -180,7 +180,7 @@ struct PlaylistView: View {
         case .play: model.player?.play(ready, at: 0, from: playlist.name)
         case .playNext: ready.forEach { model.player?.playNext($0) }
         case .edit: startEditing()
-        case .retryArtwork: ArtworkRetries.shared.retry(playlist.artworkPath)
+        case .retryArtwork: model.artworkRetries.retry(playlist.artworkPath)
         case .delete: confirmingDelete = true
         default: break
         }

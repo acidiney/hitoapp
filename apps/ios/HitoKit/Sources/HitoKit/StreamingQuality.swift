@@ -30,6 +30,10 @@ public enum StreamingQuality: String, CaseIterable, Sendable {
     public static func setPreferred(_ quality: StreamingQuality, defaults: UserDefaults = .standard, account: String) {
         defaults.set(quality.rawValue, forKey: key(account))
     }
+
+    public static func clearPreferred(defaults: UserDefaults = .standard, account: String) {
+        defaults.removeObject(forKey: key(account))
+    }
 }
 
 public struct StreamChoice: Equatable, Sendable {

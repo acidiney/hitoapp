@@ -6,43 +6,53 @@ struct RootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Group {
-            switch model.step {
-            case .opening:
-                Theme.ground.ignoresSafeArea()
-            case let .connecting(address):
-                ConnectingView(address: address)
-            case .choose:
-                onboarding(ChooseLibraryView())
-            case .address:
-                onboarding(ServerAddressView())
-            case let .unencrypted(found):
-                onboarding(NotEncryptedView(found: found))
-            case let .createAdministrator(address):
-                onboarding(SetupView(address: address))
-            case let .signIn(address, reason):
-                onboarding(SignInView(address: address, reason: reason))
-            case let .unreachable(address):
-                onboarding(UnreachableView(address: address))
-            case let .locked(address, user):
-                LockView(address: address, user: user)
-            case let .signedIn(address, user):
-                MainView(address: address, user: user)
+        ZStack {
+            if publicTransitionKey != nil {
+                ZStack {
+                    publicContent
+                        .id(publicTransitionKey)
+                        .transition(.opacity)
+                }
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: publicTransitionKey)
+            } else {
+                switch model.step {
+                case .opening:
+                    Theme.ground.ignoresSafeArea()
+                case let .connecting(address):
+                    ConnectingView(address: address)
+                case let .locked(address, user):
+                    LockView(address: address, user: user)
+                case let .signedIn(address, user):
+                    MainView(address: address, user: user)
+                default:
+                    Theme.ground.ignoresSafeArea()
+                }
             }
         }
         .tint(Theme.focus)
     }
 
-    private func onboarding<Content: View>(_ content: Content) -> some View {
-        content
-            .id(publicStep)
-            .transition(.opacity)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: publicStep)
+    @ViewBuilder
+    private var publicContent: some View {
+        switch model.step {
+        case .choose: ChooseLibraryView()
+        case .address: ServerAddressView()
+        case let .unencrypted(found): NotEncryptedView(found: found)
+        case let .createAdministrator(address): SetupView(address: address)
+        case let .signIn(address, reason): SignInView(address: address, reason: reason)
+        case let .unreachable(address): UnreachableView(address: address)
+        default: Theme.ground.ignoresSafeArea()
+        }
     }
 
-    private var publicStep: AppModel.Step? {
+    private var publicTransitionKey: String? {
         switch model.step {
-        case .choose, .address, .unencrypted, .createAdministrator, .signIn, .unreachable: model.step
+        case .choose: "choose"
+        case .address: "address"
+        case .unencrypted: "unencrypted"
+        case .createAdministrator: "setup"
+        case .signIn: "sign-in"
+        case .unreachable: "unreachable"
         default: nil
         }
     }

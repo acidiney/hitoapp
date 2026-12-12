@@ -68,8 +68,16 @@ public struct AccountSession: Sendable {
 
     let session: URLSession
 
-    public init(session: URLSession = .shared) {
-        self.session = session
+    public init(session: URLSession? = nil) {
+        if let session {
+            self.session = session
+        } else {
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.httpCookieStorage = nil
+            configuration.httpShouldSetCookies = false
+            configuration.urlCache = nil
+            self.session = URLSession(configuration: configuration)
+        }
     }
 
     public func createAdministrator(at address: ServerAddress, username: String, password: String) async throws -> SignedIn {

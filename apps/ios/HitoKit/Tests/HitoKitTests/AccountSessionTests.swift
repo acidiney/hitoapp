@@ -72,6 +72,15 @@ import Testing
             .currentUser(at: address, token: "session-token-1")
         #expect(user.username == "admin")
         #expect(fake.requests.first?.authorization == "Bearer session-token-1")
+        #expect(fake.requests.first?.handlesCookies == false)
+        #expect(fake.requests.first?.cachePolicy == .reloadIgnoringLocalCacheData)
+    }
+
+    @Test func defaultAccountSessionDoesNotKeepCookiesOrCachedResponses() {
+        let session = AccountSession().session
+        #expect(session.configuration.httpCookieStorage == nil)
+        #expect(session.configuration.httpShouldSetCookies == false)
+        #expect(session.configuration.urlCache == nil)
     }
 
     @Test func signingOutEndsTheSessionOnTheServer() async throws {

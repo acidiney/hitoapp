@@ -15,6 +15,8 @@ final class FakeServer: @unchecked Sendable {
         let query: String?
         let headers: [String: String]
         let body: Data?
+        let handlesCookies: Bool?
+        let cachePolicy: URLRequest.CachePolicy
 
         var authorization: String? { header("authorization") }
 
@@ -64,7 +66,7 @@ final class FakeServer: @unchecked Sendable {
             let full = "\(method) \(origin)\(url.path())"
             let short = "\(method) \(url.path())"
             let usesFullLines = server.routes.keys.contains { $0.contains("://") } || !server.failures.isEmpty
-            server.recorded.append(Request(line: usesFullLines ? full : short, query: url.query(), headers: request.allHTTPHeaderFields ?? [:], body: request.bodyData))
+            server.recorded.append(Request(line: usesFullLines ? full : short, query: url.query(), headers: request.allHTTPHeaderFields ?? [:], body: request.bodyData, handlesCookies: request.httpShouldHandleCookies, cachePolicy: request.cachePolicy))
             if let failure = server.failures["\(origin)\(url.path())"] ?? server.failures[origin] { return (nil, failure) }
             let routed = server.routes[full] ?? server.routes[short] ?? .text(404, "not found")
             guard case let .sequence(answers) = routed, let last = answers.last else { return (routed, nil) }

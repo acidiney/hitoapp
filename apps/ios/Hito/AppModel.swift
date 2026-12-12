@@ -6,6 +6,12 @@ import OSLog
 @MainActor
 @Observable
 final class AppModel {
+    struct AccountDeletionContext: Equatable {
+        fileprivate let generation: Int
+        let address: ServerAddress
+        let userID: String
+    }
+
     enum Step: Equatable {
         case opening
         case connecting(ServerAddress)
@@ -25,6 +31,9 @@ final class AppModel {
     private(set) var api: HitoAPI?
     private(set) var player: Player?
     private(set) var recent: [RecentServer] = []
+    private(set) var artworkCache = ArtworkCache()
+    private(set) var artworkRetries = ArtworkRetries()
+    private(set) var artworkSessionID = UUID()
     private let connection = ServerConnection()
     private let account = AccountSession()
     private let store = ServerStore()
@@ -180,19 +189,27 @@ final class AppModel {
         case let .signedIn(address, user):
             guard api?.address != address, let token = store.token(for: address) else { return }
             player?.stop()
+            artworkCache = ArtworkCache()
+            artworkRetries = ArtworkRetries()
+            artworkSessionID = UUID()
             let api = HitoAPI(address: address, token: token)
             self.api = api
-            let player = Player(api: api, account: "\(address.origin.absoluteString)|\(user.id)")
+            let player = Player(api: api, account: "\(address.origin.absoluteString)|\(user.id)", artworkCache: artworkCache)
             self.player = player
             Task { await player.restore() }
         case .locked:
             player?.stop()
             player = nil
             api = nil
+            artworkCache = ArtworkCache()
+            artworkRetries = ArtworkRetries()
+            artworkSessionID = UUID()
         default:
             player?.stop()
             player = nil
             api = nil
+            artworkCache = ArtworkCache()
+            artworkRetries = ArtworkRetries()
         }
     }
 
@@ -217,6 +234,24 @@ final class AppModel {
     func forgetMe(on address: ServerAddress) {
         store.forgetAccount(on: address)
         recent = store.recent
+    }
+
+    func accountDeletionContext() -> AccountDeletionContext? {
+        guard case let .signedIn(address, user) = step else { return nil }
+        return AccountDeletionContext(generation: generation, address: address, userID: user.id)
+    }
+
+    func deleteCompleted(_ context: AccountDeletionContext) {
+        guard context.generation == generation,
+              case let .signedIn(address, user) = step,
+              address == context.address, user.id == context.userID else { return }
+        player?.clearAccountData()
+        store.forgetAccount(on: address)
+        recent = store.recent
+        artworkCache = ArtworkCache()
+        artworkRetries = ArtworkRetries()
+        artworkSessionID = UUID()
+        step = .signIn(address, reason: "Your account was deleted.")
     }
 
     func checkLock() async {

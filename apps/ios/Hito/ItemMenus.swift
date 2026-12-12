@@ -40,7 +40,7 @@ struct TrackMenu: View {
     var perform: (ItemAction) -> Void = { _ in }
 
     var body: some View {
-        let retries = ArtworkRetries.shared
+        let retries = model.artworkRetries
         ActionItems(
             actions: ItemMenu.track(track, liked: model.player?.isLiked(track), artworkMissing: retries.isMissing(track.artworkPath)) + extra,
             destination: { [.details, .findAudio, .fixSource].contains($0) ? track : nil }
@@ -56,11 +56,12 @@ struct TrackMenu: View {
 }
 
 struct AlbumMenu: View {
+    @Environment(AppModel.self) private var model
     let album: Album
     let perform: (ItemAction) -> Void
 
     var body: some View {
-        ActionItems(actions: ItemMenu.album(artworkMissing: ArtworkRetries.shared.isMissing(album.artworkPath)), perform: perform)
+        ActionItems(actions: ItemMenu.album(artworkMissing: model.artworkRetries.isMissing(album.artworkPath)), perform: perform)
     }
 }
 
@@ -69,6 +70,7 @@ struct PlaylistEditing: Hashable {
 }
 
 struct PlaylistMenu: View {
+    @Environment(AppModel.self) private var model
     let playlist: Playlist
     let ready: Int?
     var editsHere = false
@@ -76,7 +78,7 @@ struct PlaylistMenu: View {
 
     var body: some View {
         ActionItems(
-            actions: ItemMenu.playlist(playlist, ready: ready, artworkMissing: ArtworkRetries.shared.isMissing(playlist.artworkPath)),
+            actions: ItemMenu.playlist(playlist, ready: ready, artworkMissing: model.artworkRetries.isMissing(playlist.artworkPath)),
             destination: { $0 == .edit && !editsHere ? PlaylistEditing(playlist: playlist) : nil },
             perform: perform
         )
@@ -209,7 +211,7 @@ struct AlbumActions: ViewModifier {
     }
 
     private func perform(_ action: ItemAction) async {
-        if action == .retryArtwork { return ArtworkRetries.shared.retry(album.artworkPath) }
+        if action == .retryArtwork { return model.artworkRetries.retry(album.artworkPath) }
         guard let api = model.api else { return }
         do {
             let detail = try await Library(api: api).album(album.id)
@@ -255,7 +257,7 @@ struct PlaylistActions: ViewModifier {
 
     private func perform(_ action: ItemAction) async {
         switch action {
-        case .retryArtwork: ArtworkRetries.shared.retry(playlist.artworkPath)
+        case .retryArtwork: model.artworkRetries.retry(playlist.artworkPath)
         case .delete: confirmingDelete = true
         case .play, .playNext: await play(next: action == .playNext)
         default: break
