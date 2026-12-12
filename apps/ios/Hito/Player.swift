@@ -94,6 +94,7 @@ final class Player {
     private var prequeueContext: PrequeueContext?
     private var prequeueTask: Task<Void, Never>?
     private var prequeued: PrequeuedItem?
+    private var handoffStarting: ObjectIdentifier?
     private var lookahead = Lookahead()
     private static let warmLead: Double = 30
     private(set) var stalls = StallWatch()
@@ -263,7 +264,11 @@ final class Player {
         switch state {
         case .playing:
             state = .paused
+            handoffStarting = nil
             engine.pause()
+            stalls.observe(.stopped, at: .now)
+            deadline?.cancel()
+            deadline = nil
             settle()
         case .paused where engine.currentItem == nil:
             load(queue.current)
@@ -491,6 +496,7 @@ final class Player {
     }
 
     private func stopPlayback() {
+        handoffStarting = nil
         settle()
         loading?.cancel()
         loading = nil
@@ -551,6 +557,7 @@ final class Player {
 
     private func start(_ track: Track) {
         guard !stopped else { return }
+        handoffStarting = nil
         lookahead = Lookahead()
         if let warm, warm.trackId == track.id, tried.isEmpty {
             self.warm = nil
@@ -826,9 +833,11 @@ final class Player {
         remember()
         if shouldPlay {
             activate()
+            handoffStarting = ObjectIdentifier(staged.item)
             engine.play()
             state = .playing
         } else {
+            handoffStarting = nil
             engine.pause()
             state = .paused
         }
@@ -1013,6 +1022,7 @@ final class Player {
 
     private func checkPlayback(_ trigger: String) {
         guard !stopped else { return }
+        if trigger == "route" { handoffStarting = nil }
         let now = ContinuousClock.now
         let before = stalls.engine
         stalls.observe(truth(), at: now)
@@ -1029,10 +1039,15 @@ final class Player {
         guard state == .playing else { return .stopped }
         switch engine.timeControlStatus {
         case .playing:
+            handoffStarting = nil
             return .playing
-        case .paused where engine.currentItem?.status == .readyToPlay:
+        case .paused:
+            let pending = handoffStarting != nil && handoffStarting == currentIdentity
+            let observation = StallWatch.pausedItem(readyToPlay: engine.currentItem?.status == .readyToPlay, handoffPending: pending)
+            guard observation == .stopped else { return observation }
             log.info("player.paused_by_system")
             state = .paused
+            handoffStarting = nil
             settle()
             return .stopped
         default:
@@ -1115,6 +1130,7 @@ final class Player {
 
     private func unreachable() {
         log.info("player.server_unreachable")
+        handoffStarting = nil
         invalidatePrequeue()
         if let resumeAt {
             position = resumeAt
@@ -1168,9 +1184,15 @@ final class Player {
 
     private func interrupted(ended: Bool, resume: Bool) {
         guard !stopped else { return }
-        if !ended, state == .playing {
-            state = .paused
-            settle()
+        if !ended {
+            handoffStarting = nil
+            stalls.observe(.stopped, at: .now)
+            deadline?.cancel()
+            deadline = nil
+            if state == .playing {
+                state = .paused
+                settle()
+            }
         } else if ended, resume, state == .paused {
             engine.play()
             state = .playing
@@ -1182,6 +1204,7 @@ final class Player {
         guard !stopped, seconds.isFinite, state != .loading else { return }
         let seconds = seconds + streamOffset
         position = seconds
+        if seconds > 0, handoffStarting == currentIdentity { handoffStarting = nil }
         let reported = engine.currentItem?.duration.seconds
         let stream: Double
         if let reported, reported.isFinite, reported > 0 {

@@ -33,6 +33,12 @@ import Testing
         #expect(watch.step(at: at(100)) == nil)
     }
 
+    @Test func aReadyItemPausedDuringNaturalHandoffIsStillStartingRatherThanSystemPaused() {
+        #expect(StallWatch.pausedItem(readyToPlay: true, handoffPending: true) == .waiting)
+        #expect(StallWatch.pausedItem(readyToPlay: true, handoffPending: false) == .stopped)
+        #expect(StallWatch.pausedItem(readyToPlay: false, handoffPending: false) == .waiting)
+    }
+
     @Test func aStallPastTheDeadlineRebuildsOnce() {
         var watch = StallWatch()
         watch.observe(.playing, at: at(0))
