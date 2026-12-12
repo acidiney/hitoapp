@@ -23,8 +23,8 @@ pub(crate) use access::{
 pub use avatar::{AvatarImage, MAX_AVATAR_UPLOAD_BYTES};
 pub use types::{
     AccountDeletion, AccountSummary, Actor, AuthSession, ChangePassword, Credentials,
-    DeleteAccount, Library, LockStatus, RemovePin, SessionInfo, SessionsRevoked, SetPin, Unlock,
-    UpdateDisplayName, User,
+    DeleteAccount, DeleteOwnAccount, Library, LockStatus, RemovePin, SessionInfo, SessionsRevoked,
+    SetPin, Unlock, UpdateDisplayName, User,
 };
 
 #[derive(Clone)]

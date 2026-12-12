@@ -18,14 +18,14 @@ If enabled in Privacy & lock settings, artist lookup can send recording identifi
 
 ## Retention and deletion
 
-Account data is kept by the server according to its configuration and operator's retention practices. You can delete listening history from Privacy & lock settings. Signing out ends this device's session but does not delete server data. To request deletion of an account or other server data, contact the person who operates your server; deletion and backup expiration depend on that operator.
+You can delete listening history from Privacy & lock settings. If your server and app version provide **Profile → Delete my account**, you can delete your account there after confirming your username and password. Deletion removes the account's data from the active server database and signs out its sessions. Saved copy files are queued for cleanup and may take time to be removed. The last administrator cannot delete their account. Older server versions may not support account self-deletion. Signing out alone does not delete server data. The server operator controls backups and when expired backups are removed.
 
 ## Sharing
 
-Hito does not include advertising or cross-app tracking. Your data may be disclosed to the server operator and to plugins or external services involved in features you enable, as described above. The server operator may also be subject to their own legal obligations.
+Hito does not include advertising or cross-app tracking. Your data may be disclosed to the server operator and to plugins or external services involved in features you enable, as described above. Account deletion removes the account's records from the active database. Saved copy files are queued for cleanup, while the operator's backups may retain data until those backups expire. The server operator may also be subject to their own legal obligations.
 
 ## Contact
 
-For questions about information stored by your Hito server, contact its operator. For questions about the Hito app, use the contact information provided on the Hito project website or App Store listing.
+For questions or requests about information stored by your Hito server, contact its operator. For questions about the Hito app, use the contact channel on the Hito project repository.
 
 This policy may be updated when the app or its data practices change.

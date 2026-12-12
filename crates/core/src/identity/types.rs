@@ -151,6 +151,13 @@ pub struct DeleteAccount {
     pub username: String,
 }
 
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeleteOwnAccount {
+    pub username: String,
+    pub current_password: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AccountDeletion {
     pub sessions_revoked: u64,

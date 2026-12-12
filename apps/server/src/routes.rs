@@ -121,6 +121,7 @@ fn account_routes(router: OpenApiRouter<Services>) -> OpenApiRouter<Services> {
         .routes(routes!(avatar::update_avatar, avatar::remove_avatar))
         .routes(routes!(avatar::account_avatar))
         .routes(routes!(identity::change_password))
+        .routes(routes!(identity::delete_own_account))
         .routes(routes!(identity::sessions, identity::revoke_other_sessions))
         .routes(routes!(identity::revoke_session))
         .routes(routes!(identity::set_pin))
