@@ -165,20 +165,29 @@ struct ProfileView: View {
                         model.deleteCompleted(context)
                         return nil
                     } catch Profile.DeleteAccountProblem.conflict {
-                        return "This account can't be deleted right now. If it is the server's only administrator, ask the server operator to appoint another administrator first."
+                        guard model.isCurrent(context) else { return "Your session changed. Sign in again." }
+                        return "The server's only administrator can't be deleted. Another administrator must already exist."
                     } catch Profile.DeleteAccountProblem.wrongPassword {
+                        guard model.isCurrent(context) else { return "Your session changed. Sign in again." }
                         return "The current password isn't right."
                     } catch Profile.DeleteAccountProblem.tooManyTries {
+                        guard model.isCurrent(context) else { return "Your session changed. Sign in again." }
                         return "Too many tries. Wait a few minutes, then try again."
                     } catch Profile.DeleteAccountProblem.locked {
+                        guard model.isCurrent(context) else { return "Your session changed. Sign in again." }
+                        model.handle(HitoAPI.Problem.locked)
                         return "This account is locked. Unlock it, then try again."
                     } catch Profile.DeleteAccountProblem.unsupported {
+                        guard model.isCurrent(context) else { return "Your session changed. Sign in again." }
                         return "This server version doesn't support deleting your account here. Ask the server operator for help."
                     } catch HitoAPI.Problem.noAnswer {
-                        return "Can't reach the server. Check your connection and try again."
+                        guard model.isCurrent(context) else { return "Your session changed. Sign in again." }
+                        model.handle(HitoAPI.Problem.noAnswer)
+                        return "Couldn't confirm deletion. Sign in again to check."
                     } catch {
+                        guard model.isCurrent(context) else { return "Your session changed. Sign in again." }
                         model.handle(error)
-                        return "Your account wasn't deleted. Try again."
+                        return "Couldn't confirm deletion. Sign in again to check."
                     }
                 }
             }
@@ -291,7 +300,7 @@ struct DeleteMyAccountSheet: View {
                 Text("Your account, personal library in Hito, playlists, likes, listening history, connections and credentials are deleted from this server. Music files in your folders are left untouched. The server operator's backups may keep data until they expire. This cannot be undone.")
                     .font(Theme.small).foregroundStyle(Theme.soft)
                 if user.admin {
-                    Text("The server's only administrator cannot delete their account. Hito does not let members appoint another administrator. Ask the server operator to arrange another administrator first.")
+                    Text("The server's only administrator can't be deleted. Another administrator must already exist.")
                         .font(Theme.small).foregroundStyle(Theme.quiet)
                 }
                 Text("Enter your password and type \(user.username) to confirm.").font(Theme.small).foregroundStyle(Theme.quiet)
@@ -510,8 +519,7 @@ struct AboutView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 SettingsGroup(title: "This app") {
-                    SettingRow(title: "Version", detail: version, divided: true) { EmptyView() }
-                    SettingRow(title: "Updates", detail: "Hito doesn't check for updates yet. Install a newer build to update.", divided: false) { EmptyView() }
+                    SettingRow(title: "Version", detail: version, divided: false) { EmptyView() }
                 }
                 if case let .signedIn(address, _) = model.step {
                     SettingsGroup(title: "Server") {

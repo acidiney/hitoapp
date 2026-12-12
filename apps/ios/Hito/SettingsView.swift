@@ -36,7 +36,7 @@ struct SettingsView: View {
             (.music, "Music", admin ? "Folders and libraries" : "Libraries you can listen to"),
             (.playback, "Playback", "Source order, streaming quality"),
         ] + (admin ? [(.accounts, "Accounts", "People on this server")] : []) + [
-            (.about, "About", "Version and updates"),
+            (.about, "About", "Version"),
         ]
     }
 

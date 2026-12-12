@@ -107,7 +107,7 @@ final class AppModel {
     }
 
     func createAdministrator(at address: ServerAddress, username: String, password: String) async throws {
-        let current = generation
+        let current = begin()
         let created = try await account.createAdministrator(at: address, username: username, password: password)
         guard current == generation else {
             endSession(created.token, at: address)
@@ -121,7 +121,7 @@ final class AppModel {
     }
 
     func signIn(at address: ServerAddress, username: String, password: String) async throws {
-        let current = generation
+        let current = begin()
         let signedIn = try await account.signIn(at: address, username: username, password: password)
         guard current == generation else {
             endSession(signedIn.token, at: address)
@@ -155,6 +155,7 @@ final class AppModel {
         switch error as? HitoAPI.Problem {
         case .signedOut:
             guard case let .signedIn(address, _) = step else { return }
+            _ = begin()
             store.forgetToken(for: address)
             step = .signIn(address, reason: "Your session ended. Sign in again.")
         case .locked:
@@ -243,10 +244,15 @@ final class AppModel {
         return AccountDeletionContext(generation: generation, address: address, userID: user.id)
     }
 
-    func deleteCompleted(_ context: AccountDeletionContext) {
+    func isCurrent(_ context: AccountDeletionContext) -> Bool {
         guard context.generation == generation,
-              case let .signedIn(address, user) = step,
-              address == context.address, user.id == context.userID else { return }
+              case let .signedIn(address, user) = step else { return false }
+        return address == context.address && user.id == context.userID
+    }
+
+    func deleteCompleted(_ context: AccountDeletionContext) {
+        guard isCurrent(context) else { return }
+        let address = context.address
         player?.clearAccountData()
         store.forgetAccount(on: address)
         recent = store.recent
@@ -301,6 +307,12 @@ final class AppModel {
                 guard current == generation, case .locked(address, _) = step else { return false }
                 store.forgetToken(for: address)
                 step = .signIn(address, reason: "Your session ended. Sign in again.")
+                return true
+            } catch {
+                guard current == generation, case .locked(address, _) = step else { return false }
+                store.forgetToken(for: address)
+                endSession(token, at: address)
+                step = .signIn(address, reason: "Couldn't restore your account. Sign in again.")
                 return true
             }
             guard current == generation, case .locked(address, _) = step else { return false }
