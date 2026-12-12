@@ -26,6 +26,7 @@ struct ProfileView: View {
     @State private var passwordNote: String?
     @State private var photo: PhotosPickerItem?
     @State private var photoBusy = false
+    @State private var deletingAccount = false
 
     var user: User? {
         if case let .signedIn(_, user) = model.step { return user }
@@ -108,6 +109,18 @@ struct ProfileView: View {
                         .buttonStyle(.plain)
                     }
                 }
+                if user != nil {
+                    SettingsGroup(title: "Delete account") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Delete your account and its private data from this server. This cannot be undone.")
+                                .font(Theme.small).foregroundStyle(Theme.quiet)
+                            Button { deletingAccount = true } label: {
+                                Text("Delete my account").font(Theme.bodyMedium).foregroundStyle(Theme.danger).frame(minHeight: 44)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
                 if let devicesNote { Text(devicesNote).font(Theme.small).foregroundStyle(Theme.soft) }
                 if let problem { Text(problem).font(Theme.small).foregroundStyle(Theme.alert) }
                 Button { confirmingSignOut = true } label: {
@@ -138,6 +151,34 @@ struct ProfileView: View {
                 } catch {
                     model.handle(error)
                     return "Your password didn't change. Try again."
+                }
+            }
+        }
+        .sheet(isPresented: $deletingAccount) {
+            if let user {
+                DeleteMyAccountSheet(user: user) { username, password in
+                    guard let api = model.api else { return "Sign in again before deleting your account." }
+                    guard let context = model.accountDeletionContext() else { return "Sign in again before deleting your account." }
+                    do {
+                        try await Profile(api: api).deleteAccount(username: username, currentPassword: password)
+                        model.deleteCompleted(context)
+                        return nil
+                    } catch Profile.DeleteAccountProblem.conflict {
+                        return "This account can't be deleted right now. If it is the server's only administrator, ask the server operator to appoint another administrator first."
+                    } catch Profile.DeleteAccountProblem.wrongPassword {
+                        return "The current password isn't right."
+                    } catch Profile.DeleteAccountProblem.tooManyTries {
+                        return "Too many tries. Wait a few minutes, then try again."
+                    } catch Profile.DeleteAccountProblem.locked {
+                        return "This account is locked. Unlock it, then try again."
+                    } catch Profile.DeleteAccountProblem.unsupported {
+                        return "This server version doesn't support deleting your account here. Ask the server operator for help."
+                    } catch HitoAPI.Problem.noAnswer {
+                        return "Can't reach the server. Check your connection and try again."
+                    } catch {
+                        model.handle(error)
+                        return "Your account wasn't deleted. Try again."
+                    }
                 }
             }
         }
@@ -230,6 +271,55 @@ struct ProfileView: View {
             devices = []
             model.handle(error)
         }
+    }
+}
+
+struct DeleteMyAccountSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let user: User
+    let delete: (String, String) async -> String?
+    @State private var typedUsername = ""
+    @State private var password = ""
+    @State private var problem: String?
+    @State private var working = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Delete your account?").font(Theme.playing).accessibilityAddTraits(.isHeader)
+            Text("Your playlists, likes, listening history, connections, credentials and account are deleted from this server. Your music library stays. The server operator's backups may keep data until they expire. This cannot be undone.")
+                .font(Theme.small).foregroundStyle(Theme.soft)
+            Text("The server's only administrator cannot delete their account. Hito does not let members appoint another administrator; ask the server operator to arrange that first.")
+                .font(Theme.small).foregroundStyle(Theme.quiet)
+            Text("Enter your password and type \(user.username) to confirm.").font(Theme.small).foregroundStyle(Theme.quiet)
+            SecureField("Current password", text: $password)
+                .textContentType(.password)
+                .accessibilityLabel("Current password")
+                .padding(.horizontal, 16).frame(minHeight: 48).background(Capsule().fill(Theme.ground))
+            TextField("Username", text: $typedUsername)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .accessibilityLabel("Type \(user.username) to confirm")
+                .padding(.horizontal, 16).frame(minHeight: 48).background(Capsule().fill(Theme.ground))
+            if let problem { Text(problem).font(Theme.small).foregroundStyle(Theme.alert) }
+            Button {
+                Task {
+                    working = true
+                    problem = await delete(typedUsername, password)
+                    working = false
+                    if problem == nil { dismiss() }
+                }
+            } label: {
+                Text(working ? "Deleting…" : "Delete my account")
+                    .font(Theme.bodyStrong).foregroundStyle(Theme.danger)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .overlay(Capsule().strokeBorder(Color(hex: 0x5a3a32)))
+            }
+            .buttonStyle(.plain)
+            .disabled(working || password.isEmpty || typedUsername != user.username)
+            Spacer(minLength: 0)
+        }
+        .padding(20).foregroundStyle(Theme.text)
+        .presentationDetents([.large])
+        .presentationBackground(Theme.field)
     }
 }
 

@@ -65,6 +65,17 @@ public struct HitoAPI: Sendable {
         try await change("DELETE", path, body: body, as: type)
     }
 
+    func deleteNoContent<Body: Encodable>(_ path: [String], body: Body) async throws {
+        var request = request(path)
+        request.httpMethod = "DELETE"
+        request.setValue("1", forHTTPHeaderField: "x-hito-request")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.httpBody = try JSONEncoder().encode(body)
+        let (_, response) = try await exchange(request, as: Nothing.self)
+        guard response.statusCode == 204 else { throw Problem.unexpected(response.statusCode) }
+    }
+
     func upload<Value: Decodable>(_ path: [String], bytes: Data, as type: Value.Type) async throws -> Value {
         var request = request(path)
         request.httpMethod = "PUT"

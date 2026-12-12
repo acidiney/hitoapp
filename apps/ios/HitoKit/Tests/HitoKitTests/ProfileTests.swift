@@ -100,4 +100,48 @@ import Testing
             try await Profile(api: api(fake)).changePassword(current: "bad", new: "new secret phrase")
         }
     }
+
+    @Test func deletingTheCurrentAccountSendsUsernameAndPasswordAndAcceptsOnlyNoContent() async throws {
+        let fake = FakeServer(routes: ["DELETE /api/v1/account": .text(204, "")])
+        try await Profile(api: api(fake)).deleteAccount(username: "tester", currentPassword: "current secret")
+        #expect(fake.requests.map(\.line) == ["DELETE /api/v1/account"])
+        #expect(fake.requests.first?.json == ["username": "tester", "current_password": "current secret"])
+    }
+
+    @Test func deletingTheCurrentAccountExplainsLastAdministratorAndUnsupportedServers() async {
+        let conflict = FakeServer(routes: ["DELETE /api/v1/account": .json(409, #"{"code":"conflict","message":"Conflict"}"#)])
+        await #expect(throws: Profile.DeleteAccountProblem.conflict) {
+            try await Profile(api: api(conflict)).deleteAccount(username: "admin", currentPassword: "secret")
+        }
+        let oldServer = FakeServer(routes: ["DELETE /api/v1/account": .json(404, #"{"error":"not found"}"#)])
+        await #expect(throws: Profile.DeleteAccountProblem.unsupported) {
+            try await Profile(api: api(oldServer)).deleteAccount(username: "tester", currentPassword: "secret")
+        }
+        let method = FakeServer(routes: ["DELETE /api/v1/account": .json(405, #"{"error":"method not allowed"}"#)])
+        await #expect(throws: Profile.DeleteAccountProblem.unsupported) {
+            try await Profile(api: api(method)).deleteAccount(username: "tester", currentPassword: "secret")
+        }
+    }
+
+    @Test func deletingTheCurrentAccountRequiresA204Response() async {
+        let fake = FakeServer(routes: ["DELETE /api/v1/account": .json(200, #"{}"#)])
+        await #expect(throws: HitoAPI.Problem.unexpected(200)) {
+            try await Profile(api: api(fake)).deleteAccount(username: "tester", currentPassword: "secret")
+        }
+    }
+
+    @Test func deletingTheCurrentAccountExplainsCredentialAndLockFailures() async {
+        let wrongPassword = FakeServer(routes: ["DELETE /api/v1/account": .json(422, #"{"code":"wrong_password","message":"Wrong password"}"#)])
+        await #expect(throws: Profile.DeleteAccountProblem.wrongPassword) {
+            try await Profile(api: api(wrongPassword)).deleteAccount(username: "tester", currentPassword: "bad")
+        }
+        let locked = FakeServer(routes: ["DELETE /api/v1/account": .json(429, #"{"code":"too_many_tries","message":"Try later"}"#)])
+        await #expect(throws: Profile.DeleteAccountProblem.tooManyTries) {
+            try await Profile(api: api(locked)).deleteAccount(username: "tester", currentPassword: "secret")
+        }
+        let lock = FakeServer(routes: ["DELETE /api/v1/account": .json(423, #"{"error":"locked"}"#)])
+        await #expect(throws: Profile.DeleteAccountProblem.locked) {
+            try await Profile(api: api(lock)).deleteAccount(username: "tester", currentPassword: "secret")
+        }
+    }
 }
