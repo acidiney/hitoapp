@@ -119,6 +119,22 @@ async fn persistent_rejection_retries_once_then_reports_a_bad_gateway() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn redirect_is_reported_and_never_followed() {
+    let setup = setup().await;
+    setup.cdn.reject(302, 2);
+    let response = setup.play().await;
+    assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+    private(&bounded_body(response).await, setup.directory.path());
+    assert_eq!(setup.cdn.received().len(), 2);
+    let output = setup.capture.0.text();
+    assert_eq!(output.matches("youtube_upstream_rejected").count(), 2);
+    assert!(output.contains("status\":302"));
+    assert!(output.contains("status_class\":\"redirect"));
+    assert!(!output.contains("redirect-target"));
+    setup.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn reextraction_that_changes_the_source_identity_stays_not_found() {
     let setup = setup().await;
     setup.cdn.reject(403, 1);

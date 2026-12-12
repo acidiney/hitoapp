@@ -13,6 +13,7 @@ pub(super) fn verify(
             event = "youtube_upstream_rejected",
             status = status.as_u16(),
             status_class = match status.as_u16() / 100 {
+                3 => "redirect",
                 4 => "client_error",
                 5 => "server_error",
                 _ => "other",

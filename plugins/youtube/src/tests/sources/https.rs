@@ -202,10 +202,15 @@ async fn serve(mut stream: TlsStream<tokio::net::TcpStream>, state: Arc<State>) 
         })
     };
     if let Some(status) = rejection {
+        let location = if (300..400).contains(&status) {
+            format!("Location: https://{HOST}/videoplayback?redirect-target=1\r\n")
+        } else {
+            String::new()
+        };
         stream
             .write_all(
                 format!(
-                    "HTTP/1.1 {status} Rejected\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    "HTTP/1.1 {status} Rejected\r\n{location}Content-Length: 0\r\nConnection: close\r\n\r\n"
                 )
                 .as_bytes(),
             )

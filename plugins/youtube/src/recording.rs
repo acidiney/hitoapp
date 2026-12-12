@@ -9,7 +9,7 @@ use serde::Deserialize;
 use std::{
     collections::VecDeque,
     sync::{Arc, Mutex},
-    time::{Instant, SystemTime, UNIX_EPOCH},
+    time::Instant,
 };
 
 pub(crate) struct Resolved {
@@ -141,6 +141,7 @@ pub(crate) fn resolve(bytes: &[u8], owner: &str) -> Result<Resolved, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
     fn rejecting_an_old_descriptor_keeps_a_newer_cached_representation() {
