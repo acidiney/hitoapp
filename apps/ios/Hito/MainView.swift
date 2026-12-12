@@ -28,6 +28,7 @@ enum Tab: CaseIterable, Hashable {
 
 struct MainView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let address: ServerAddress
     let user: User
     @State private var tab = Tab.home
@@ -51,6 +52,7 @@ struct MainView: View {
                 }
             }
             .frame(maxHeight: .infinity)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: tab)
             .scrollDismissesKeyboard(.immediately)
             if model.serverUnreachable {
                 Unreachable()
@@ -58,10 +60,12 @@ struct MainView: View {
             if !typing {
                 if let player = model.player, player.current != nil {
                     MiniPlayer(player: player, routes: routes(player), go: go) { showingNowPlaying = true }
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
                 TabBar(tab: $tab)
             }
         }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: model.player?.current?.id)
         .background(Theme.ground.ignoresSafeArea())
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in typing = false }
@@ -255,6 +259,7 @@ struct TabBar: View {
 }
 
 struct MiniPlayer: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let player: Player
     let routes: PlayerRoutes?
     let go: (PlayerRoute) -> Void
@@ -275,8 +280,11 @@ struct MiniPlayer: View {
                     Button(action: open) {
                         HStack(spacing: 12) {
                             Cover(path: track.artworkPath, size: 44)
+                                .id(track.id)
+                                .transition(.opacity)
                             VStack(alignment: .leading, spacing: 0) {
                                 Text(track.title).lineLimit(1)
+                                    .contentTransition(.opacity)
                                 Text(player.subtitle)
                                     .font(Theme.small)
                                     .foregroundStyle(player.notice == nil ? Theme.soft : Theme.warning)
@@ -299,6 +307,7 @@ struct MiniPlayer: View {
             .clipShape(RoundedRectangle(cornerRadius: 16))
             .padding(.horizontal, 8)
             .padding(.bottom, 8)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: track.id)
         }
     }
 }
@@ -326,6 +335,7 @@ struct GoToMenu: View {
 }
 
 struct PlayButton: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let player: Player
     let size: CGFloat
     var light = false
@@ -340,9 +350,11 @@ struct PlayButton: View {
                 } else {
                     Icon(player.state == .playing ? "pause" : "play", size: glyph ?? 18)
                         .foregroundStyle(light ? Theme.stage : Theme.onAccent)
+                        .contentTransition(.opacity)
                 }
             }
             .frame(width: size, height: size)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: player.state)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(player.buffering ? "Buffering, pause" : player.state == .playing ? "Pause" : player.state == .loading ? "Loading" : "Play")
