@@ -76,6 +76,9 @@ final class Player {
     private let engine = AVQueuePlayer()
     private let log = Logger(subsystem: "app.hito", category: "player")
     var sessionFailure: ((HitoAPI.Problem) -> Void)?
+    private var interruption = PlaybackInterruption()
+    private var interruptionNeedsReopen = false
+    private var interruptedTrackID: String?
     private var loading: Task<Void, Never>?
     private var tried: Set<String> = []
     private var leaseId: String? {
@@ -149,8 +152,18 @@ final class Player {
         })
         observers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
             let shouldResume = (note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt).map { AVAudioSession.InterruptionOptions(rawValue: $0).contains(.shouldResume) } ?? false
-            let ended = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.ended.rawValue
-            MainActor.assumeIsolated { self?.interrupted(ended: ended, resume: shouldResume) }
+            let event: PlaybackInterruption.Event?
+            if let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+               let type = AVAudioSession.InterruptionType(rawValue: raw) {
+                switch type {
+                case .began: event = .began
+                case .ended: event = .ended
+                @unknown default: event = nil
+                }
+            } else {
+                event = nil
+            }
+            MainActor.assumeIsolated { self?.interrupted(event: event, resume: shouldResume) }
         })
         observers.append(NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.remember() }
@@ -256,6 +269,11 @@ final class Player {
     }
 
     func play(_ tracks: [Track], at index: Int, from context: String, playlist: Playlist? = nil, startingAt seconds: Double = 0) {
+        if interruption.isInterrupted {
+            interruption.requestPause()
+        } else {
+            requestPlayback()
+        }
         invalidatePrequeue()
         chapters = [:]
         resumeAt = seconds > 0 ? seconds : nil
@@ -267,34 +285,74 @@ final class Player {
         guard !stopped else { return }
         switch state {
         case .playing:
-            state = .paused
-            handoffStarting = nil
-            engine.pause()
-            stalls.observe(.stopped, at: .now)
-            deadline?.cancel()
-            deadline = nil
-            settle()
+            pause()
         case .paused where engine.currentItem == nil:
+            requestPlayback()
             load(queue.current)
         case .paused:
+            requestPlayback()
             checkpoint.resume()
-            activate()
-            engine.play()
-            state = .playing
+            resumeCurrentItem()
         case .idle where queue.current != nil:
+            requestPlayback()
             load(queue.current)
         case .loading:
-            loading?.cancel()
-            preflight?.cancel()
-            preflight = nil
-            engine.pause()
-            replaceItems(with: nil)
-            releaseLease()
-            retrying = nil
-            state = .idle
+            pause()
         default:
             break
         }
+        publish()
+    }
+
+    func pause() {
+        guard !stopped else { return }
+        cancelPlaybackIntent()
+        handoffStarting = nil
+        loading?.cancel()
+        loading = nil
+        preflight?.cancel()
+        preflight = nil
+        deadline?.cancel()
+        deadline = nil
+        engine.pause()
+        stalls.observe(.stopped, at: .now)
+        if engine.currentItem == nil || state == .loading {
+            replaceItems(with: nil)
+            releaseLease()
+        }
+        state = .paused
+        settle()
+        publish()
+    }
+
+    private func requestPlayback() {
+        interruption.requestPlay()
+        interruptionNeedsReopen = false
+        interruptedTrackID = nil
+    }
+
+    private func cancelPlaybackIntent() {
+        interruption.requestPause()
+        interruptionNeedsReopen = false
+        interruptedTrackID = nil
+    }
+
+    private func resumeCurrentItem() {
+        guard interruption.mayPlay, !interruption.isInterrupted else { return }
+        guard activate() else {
+            waitForRetry("Audio couldn't resume. Press play to try again.")
+            return
+        }
+        guard let identity = currentIdentity else {
+            load(queue.current)
+            return
+        }
+        handoffStarting = identity
+        resumeAt = nil
+        let seconds = engine.currentTime().seconds + streamOffset
+        if seconds.isFinite, seconds >= 0 { position = seconds }
+        engine.play()
+        state = .playing
         publish()
     }
 
@@ -327,6 +385,17 @@ final class Player {
         if reopeningFinishedTrack { checkpoint.resume() }
         invalidatePrequeue()
         position = seconds
+        if interruption.isInterrupted {
+            resumeAt = seconds
+            interruptionNeedsReopen = true
+            engine.pause()
+            replaceItems(with: nil)
+            releaseLease()
+            state = .paused
+            remember()
+            publish()
+            return
+        }
         remember()
         if queue.current != nil, engine.currentItem == nil, state == .idle || state == .paused {
             resumeAt = seconds
@@ -349,6 +418,11 @@ final class Player {
         invalidatePrequeue()
         resumeAt = nil
         guard let chosen = queue.jump(to: track.id) else { return }
+        if interruption.isInterrupted {
+            interruption.requestPause()
+        } else {
+            requestPlayback()
+        }
         load(chosen)
     }
 
@@ -442,7 +516,9 @@ final class Player {
 
     func play(source id: String) {
         guard !stopped else { return }
+        guard !interruption.isInterrupted else { return }
         guard let track = queue.current else { return }
+        requestPlayback()
         failureWalk.reset()
         invalidatePrequeue()
         loading?.cancel()
@@ -474,7 +550,9 @@ final class Player {
 
     func useAutomaticSource() {
         guard !stopped else { return }
+        guard !interruption.isInterrupted else { return }
         guard let track = queue.current, pickedSource else { return }
+        requestPlayback()
         failureWalk.reset()
         invalidatePrequeue()
         loading?.cancel()
@@ -519,6 +597,9 @@ final class Player {
     }
 
     private func stopPlayback() {
+        interruption.invalidate()
+        interruptionNeedsReopen = false
+        interruptedTrackID = nil
         handoffStarting = nil
         settle()
         loading?.cancel()
@@ -558,7 +639,6 @@ final class Player {
         lastProgress = nil
         invalidatePrequeue(preservingWarmFor: track?.id)
         settle()
-        refreshFallback()
         defer { remember() }
         loading?.cancel()
         tried = []
@@ -566,6 +646,26 @@ final class Player {
         retrying = nil
         notice = nil
         guard let track else { return stopPlayback() }
+        guard !interruption.isInterrupted, interruption.mayPlay else {
+            if interruptedTrackID != track.id {
+                resumeAt = interruption.isInterrupted ? 0 : resumeAt
+                position = resumeAt ?? 0
+            }
+            duration = Double(track.durationMs) / 1000
+            listed = duration
+            sourceLabel = nil
+            sourceId = nil
+            pickedSource = false
+            loadArtwork(for: track)
+            engine.pause()
+            replaceItems(with: nil)
+            releaseLease()
+            interruptionNeedsReopen = interruption.isInterrupted
+            state = .paused
+            publish()
+            return
+        }
+        refreshFallback()
         start(track)
     }
 
@@ -583,6 +683,19 @@ final class Player {
 
     private func start(_ track: Track) {
         guard !stopped else { return }
+        guard !interruption.isInterrupted, interruption.mayPlay else {
+            if interruption.isInterrupted {
+                interruptionNeedsReopen = true
+                position = resumeAt ?? position
+                resumeAt = position
+                engine.pause()
+                replaceItems(with: nil)
+                releaseLease()
+                state = .paused
+                publish()
+            }
+            return
+        }
         handoffStarting = nil
         lookahead = Lookahead()
         if let warm, warm.trackId == track.id, tried.isEmpty {
@@ -805,6 +918,7 @@ final class Player {
     }
 
     private func handoff(to track: Track, completedItem: ObjectIdentifier?, reason: HandoffReason) -> Bool {
+        guard !interruption.isInterrupted else { return false }
         guard let prequeued,
               prequeued.context.target.id == track.id,
               prequeued.context.currentID == queue.current?.id,
@@ -868,7 +982,10 @@ final class Player {
         loadArtwork(for: track)
         remember()
         if shouldPlay {
-            activate()
+            guard activate() else {
+                waitForRetry("Audio couldn't start. Press play to try again.")
+                return
+            }
             handoffStarting = ObjectIdentifier(staged.item)
             engine.play()
             state = .playing
@@ -938,6 +1055,11 @@ final class Player {
 
     private func present(_ audio: AudioRequest, choice: StreamChoice) {
         guard !stopped else { return }
+        guard !interruption.isInterrupted else {
+            releaseLease()
+            state = .paused
+            return
+        }
         guard let cookie = audio.sessionCookie(for: choice.url, api: api) else {
             log.error("player.audio_auth_scope_rejected")
             if let track = queue.current {
@@ -967,7 +1089,10 @@ final class Player {
             guard item.status == .failed else { return }
             Task { @MainActor in self?.stopped(identity) }
         }
-        activate()
+        guard activate() else {
+            waitForRetry("Audio couldn't start. Press play to try again.")
+            return
+        }
         replaceItems(with: item)
         heardId = audio.recordingId
         checkpoint.presentedNewItem()
@@ -978,10 +1103,12 @@ final class Player {
                 engine.seek(to: CMTime(seconds: resumeAt, preferredTimescale: 600))
             }
         }
-        if staysPaused {
+        if staysPaused || !interruption.mayPlay {
             staysPaused = false
+            engine.pause()
             state = .paused
         } else {
+            handoffStarting = identity
             engine.play()
             state = .playing
             log.info("player.started")
@@ -1051,6 +1178,11 @@ final class Player {
         observers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
             let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt ?? 0
             MainActor.assumeIsolated {
+                if reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue,
+                   self?.interruption.hasPlaybackIntent == true {
+                    self?.pause()
+                    return
+                }
                 self?.log.info("player.route_changed reason=\(reason, privacy: .public)")
                 self?.checkPlayback("route")
             }
@@ -1209,6 +1341,9 @@ final class Player {
 
     private func waitForRetry(_ message: String) {
         guard !stopped else { return }
+        interruption.requestPause()
+        interruptionNeedsReopen = false
+        interruptedTrackID = nil
         handoffStarting = nil
         invalidatePrequeue()
         let at = resumeAt ?? position
@@ -1238,6 +1373,9 @@ final class Player {
             tried = []
             start(following)
         } else {
+            interruption.invalidate()
+            interruptionNeedsReopen = false
+            interruptedTrackID = nil
             releaseLease()
             state = .idle
             publish()
@@ -1268,22 +1406,80 @@ final class Player {
         notice = Lookahead.notice(move.passed.map(\.title))
     }
 
-    private func interrupted(ended: Bool, resume: Bool) {
-        guard !stopped else { return }
-        if !ended {
-            handoffStarting = nil
+    private func interrupted(event: PlaybackInterruption.Event?, resume: Bool) {
+        guard !stopped, let event else { return }
+        switch event {
+        case .began:
+            let hadIntent = interruption.mayPlay
+            guard interruption.handle(.began) == .hold else { return }
+            engine.pause()
             stalls.observe(.stopped, at: .now)
             deadline?.cancel()
             deadline = nil
-            if state == .playing {
+            guard let track = queue.current, !checkpoint.isFinished else {
+                cancelPlaybackIntent()
                 state = .paused
-                settle()
+                publish()
+                return
             }
-        } else if ended, resume, state == .paused {
-            engine.play()
-            state = .playing
+            let item = engine.currentItem
+            let needsReopen = state == .loading || item == nil || item?.status != .readyToPlay
+            if let item, !(state == .loading && resumeAt != nil) {
+                let seconds = item.currentTime().seconds + streamOffset
+                if seconds.isFinite, seconds >= 0 { position = seconds }
+            }
+            handoffStarting = nil
+            loading?.cancel()
+            loading = nil
+            preflight?.cancel()
+            preflight = nil
+            invalidatePrequeue()
+            if needsReopen {
+                resumeAt = resumeAt ?? position
+                interruptionNeedsReopen = true
+                interruptedTrackID = hadIntent ? track.id : nil
+                replaceItems(with: nil)
+                releaseLease()
+            } else {
+                resumeAt = nil
+                interruptionNeedsReopen = false
+                interruptedTrackID = hadIntent ? track.id : nil
+            }
+            if hadIntent { settle() }
+            state = .paused
+            remember()
+            if !hadIntent { interruption.requestPause() }
+            publish()
+        case .ended:
+            let decision = interruption.handle(.ended, shouldResume: resume)
+            guard decision == .resume else {
+                interruptionNeedsReopen = false
+                interruptedTrackID = nil
+                publish()
+                return
+            }
+            guard let track = queue.current,
+                  track.id == interruptedTrackID,
+                  !checkpoint.isFinished else {
+                interruption.invalidate()
+                interruptionNeedsReopen = false
+                interruptedTrackID = nil
+                publish()
+                return
+            }
+            let needsReopen = interruptionNeedsReopen || engine.currentItem == nil || engine.currentItem?.status != .readyToPlay
+            interruptionNeedsReopen = false
+            interruptedTrackID = nil
+            if needsReopen {
+                guard activate() else {
+                    waitForRetry("Audio couldn't resume. Press play to try again.")
+                    return
+                }
+                load(track)
+                return
+            }
+            resumeCurrentItem()
         }
-        publish()
     }
 
     private func tick(_ seconds: Double) {
@@ -1294,7 +1490,6 @@ final class Player {
         }
         lastProgress = seconds
         position = seconds
-        if seconds > 0, handoffStarting == currentIdentity { handoffStarting = nil }
         let reported = engine.currentItem?.duration.seconds
         let stream: Double
         if let reported, reported.isFinite, reported > 0 {
@@ -1314,10 +1509,15 @@ final class Player {
         }
     }
 
-    private func activate() {
+    private func activate() -> Bool {
         let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .default, policy: .longFormAudio)
-        try? session.setActive(true)
+        do {
+            try session.setCategory(.playback, mode: .default, policy: .longFormAudio)
+            try session.setActive(true)
+            return true
+        } catch {
+            return false
+        }
     }
 
     private var artwork: MPMediaItemArtwork?
@@ -1368,7 +1568,7 @@ final class Player {
             return .success
         }))
         remoteTargets.append((center.pauseCommand, center.pauseCommand.addTarget { [weak self] _ in
-            MainActor.assumeIsolated { if let self, !self.stopped, self.state == .playing { self.toggle() } }
+            MainActor.assumeIsolated { if let self, !self.stopped { self.pause() } }
             return .success
         }))
         remoteTargets.append((center.togglePlayPauseCommand, center.togglePlayPauseCommand.addTarget { [weak self] _ in
