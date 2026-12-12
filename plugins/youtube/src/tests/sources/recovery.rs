@@ -68,6 +68,11 @@ async fn rejected_stale_link_is_reextracted_and_retried_once() {
     );
     assert_eq!(calls(setup.directory.path()).len(), 2);
     assert_eq!(setup.cdn.received().len(), 2);
+    let output = setup.capture.0.text();
+    assert!(output.contains("event\":\"youtube_upstream_rejected\""));
+    assert!(output.contains("status\":403"));
+    assert!(output.contains("status_class\":\"client_error\""));
+    assert!(!output.contains("googlevideo.com"));
     setup.finish().await;
 }
 
@@ -105,7 +110,11 @@ async fn persistent_rejection_retries_once_then_reports_a_bad_gateway() {
     let output = setup.capture.0.text();
     assert!(output.contains("upstream_rejected"));
     assert!(output.contains("reextracted"));
+    assert!(output.contains("status\":403"));
+    assert!(output.contains("status_class\":\"client_error\""));
+    assert_eq!(output.matches("youtube_upstream_rejected").count(), 2);
     assert!(!output.contains("private-"));
+    assert!(!output.contains("googlevideo.com"));
     setup.finish().await;
 }
 

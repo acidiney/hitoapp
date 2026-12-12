@@ -16,6 +16,10 @@ pub(crate) struct Descriptor {
 }
 
 impl Descriptor {
+    pub(crate) fn same_representation(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.validator, &other.validator)
+    }
+
     pub(super) fn new(owner: &str, format: &str, length: u64, value: &str) -> Result<Self, Error> {
         if value.len() > 8192
             || !value.is_ascii()

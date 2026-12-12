@@ -8,6 +8,16 @@ pub(super) fn verify(
     selected: Option<Selection>,
 ) -> Result<u64, Error> {
     if !response.status().is_success() {
+        let status = response.status();
+        tracing::info!(
+            event = "youtube_upstream_rejected",
+            status = status.as_u16(),
+            status_class = match status.as_u16() / 100 {
+                4 => "client_error",
+                5 => "server_error",
+                _ => "other",
+            }
+        );
         return Err(Error::UpstreamRejected);
     }
     let headers = response.headers();

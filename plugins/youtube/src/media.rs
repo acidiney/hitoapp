@@ -143,7 +143,6 @@ impl Relay {
                     outcome = reason.outcome(),
                     recovery = "reextracted"
                 );
-                self.catalog.forget(source);
                 self.attempt(source, head, headers).await
             }
             result => result,
@@ -169,7 +168,14 @@ impl Relay {
                 selected,
             )
             .await?;
-        let length = headers::verify(&upstream, &descriptor, selected)?;
+        let length = match headers::verify(&upstream, &descriptor, selected) {
+            Ok(length) => length,
+            Err(error @ (Error::UpstreamRejected | Error::ValidatorChanged)) => {
+                self.catalog.forget_if_current(source, &descriptor);
+                return Err(error);
+            }
+            Err(error) => return Err(error),
+        };
         Ok(Fetched::Ready(Box::new((
             descriptor, selected, upstream, length,
         ))))
