@@ -159,6 +159,7 @@ struct ProfileView: View {
                 DeleteMyAccountSheet(user: user) { username, password in
                     guard let api = model.api else { return "Sign in again before deleting your account." }
                     guard let context = model.accountDeletionContext() else { return "Sign in again before deleting your account." }
+                    guard context.address == api.address, context.userID == user.id else { return "Sign in again before deleting your account." }
                     do {
                         try await Profile(api: api).deleteAccount(username: username, currentPassword: password)
                         model.deleteCompleted(context)
@@ -284,42 +285,58 @@ struct DeleteMyAccountSheet: View {
     @State private var working = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Delete your account?").font(Theme.playing).accessibilityAddTraits(.isHeader)
-            Text("Your playlists, likes, listening history, connections, credentials and account are deleted from this server. Your music library stays. The server operator's backups may keep data until they expire. This cannot be undone.")
-                .font(Theme.small).foregroundStyle(Theme.soft)
-            Text("The server's only administrator cannot delete their account. Hito does not let members appoint another administrator; ask the server operator to arrange that first.")
-                .font(Theme.small).foregroundStyle(Theme.quiet)
-            Text("Enter your password and type \(user.username) to confirm.").font(Theme.small).foregroundStyle(Theme.quiet)
-            SecureField("Current password", text: $password)
-                .textContentType(.password)
-                .accessibilityLabel("Current password")
-                .padding(.horizontal, 16).frame(minHeight: 48).background(Capsule().fill(Theme.ground))
-            TextField("Username", text: $typedUsername)
-                .textInputAutocapitalization(.never).autocorrectionDisabled()
-                .accessibilityLabel("Type \(user.username) to confirm")
-                .padding(.horizontal, 16).frame(minHeight: 48).background(Capsule().fill(Theme.ground))
-            if let problem { Text(problem).font(Theme.small).foregroundStyle(Theme.alert) }
-            Button {
-                Task {
-                    working = true
-                    problem = await delete(typedUsername, password)
-                    working = false
-                    if problem == nil { dismiss() }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Delete your account?").font(Theme.playing).accessibilityAddTraits(.isHeader)
+                Text("Your account, personal library in Hito, playlists, likes, listening history, connections and credentials are deleted from this server. Music files in your folders are left untouched. The server operator's backups may keep data until they expire. This cannot be undone.")
+                    .font(Theme.small).foregroundStyle(Theme.soft)
+                if user.admin {
+                    Text("The server's only administrator cannot delete their account. Hito does not let members appoint another administrator. Ask the server operator to arrange another administrator first.")
+                        .font(Theme.small).foregroundStyle(Theme.quiet)
                 }
-            } label: {
-                Text(working ? "Deleting…" : "Delete my account")
-                    .font(Theme.bodyStrong).foregroundStyle(Theme.danger)
-                    .frame(maxWidth: .infinity, minHeight: 48)
-                    .overlay(Capsule().strokeBorder(Color(hex: 0x5a3a32)))
+                Text("Enter your password and type \(user.username) to confirm.").font(Theme.small).foregroundStyle(Theme.quiet)
+                SecureField("Current password", text: $password)
+                    .textContentType(.password)
+                    .accessibilityLabel("Current password")
+                    .padding(.horizontal, 16).frame(minHeight: 48).background(Capsule().fill(Theme.ground))
+                TextField("Username", text: $typedUsername)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .accessibilityLabel("Type \(user.username) to confirm")
+                    .padding(.horizontal, 16).frame(minHeight: 48).background(Capsule().fill(Theme.ground))
+                if let problem { Text(problem).font(Theme.small).foregroundStyle(Theme.alert) }
+                Button {
+                    Task {
+                        working = true
+                        problem = await delete(typedUsername, password)
+                        working = false
+                        if problem == nil { dismiss() }
+                    }
+                } label: {
+                    Text(working ? "Deleting…" : "Delete my account")
+                        .font(Theme.bodyStrong).foregroundStyle(Theme.danger)
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .overlay(Capsule().strokeBorder(Color(hex: 0x5a3a32)))
+                }
+                .buttonStyle(.plain)
+                .disabled(working || password.isEmpty || typedUsername != user.username)
+                Button("Cancel", role: .cancel) {
+                    typedUsername = ""
+                    password = ""
+                    dismiss()
+                }
+                .font(Theme.bodyMedium)
+                .foregroundStyle(Theme.soft)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .disabled(working)
+                Spacer(minLength: 0)
             }
-            .buttonStyle(.plain)
-            .disabled(working || password.isEmpty || typedUsername != user.username)
-            Spacer(minLength: 0)
+            .padding(20).foregroundStyle(Theme.text)
         }
-        .padding(20).foregroundStyle(Theme.text)
+        .scrollDismissesKeyboard(.interactively)
         .presentationDetents([.large])
         .presentationBackground(Theme.field)
+        .interactiveDismissDisabled(working)
+        .disabled(working)
     }
 }
 

@@ -98,7 +98,7 @@ You cannot delete a single entry or a date range yet.
 
 ## Delete your account
 
-On supported servers, open **Settings → Profile → Delete my account**. Enter your current password and type your username to confirm. Hito deletes your account, playlists, likes, listening history, plugin connections and other private account data from the active server database, then signs this device out. The music library stays. The server operator's backups may retain data until they expire.
+On supported servers, open **Settings → Profile → Delete my account**. Enter your current password and type your username to confirm. Hito deletes your account, personal library entries, playlists, likes, listening history, plugin connections and other private account data from the active server database, then signs this device out. Music files in your folders are left untouched. The server operator's backups may retain data until they expire.
 
 The server's only administrator cannot delete their own account. Hito does not let members appoint another administrator, so ask the server operator to arrange another administrator first. Older server versions may not support self-deletion; ask the operator for help if the app reports that this server does not support it.
 
