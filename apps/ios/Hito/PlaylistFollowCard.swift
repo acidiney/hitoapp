@@ -187,11 +187,11 @@ struct PlaylistFollowCard: View {
     }
 
     private func resume(_ current: PlaylistFollowing.Follow) async {
-        guard let api = model.api else { return }
+        guard let sync = model.accountSync else { return }
         resuming = true
         defer { resuming = false }
         do {
-            try await PlaylistFollowing(api: api).resume(playlist, current, device: Player.device)
+            try await PlaylistFollowing(api: sync.api).resume(playlist, current, device: sync.device)
             resumeProblem = nil
         } catch {
             resumeProblem = "Updates didn't resume. Try again."

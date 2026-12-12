@@ -285,9 +285,9 @@ struct PlaylistActions: ViewModifier {
     }
 
     private func delete() async {
-        guard let api = model.api else { return }
+        guard let sync = model.accountSync else { return }
         do {
-            try await Playlists(api: api).delete(playlist.id, device: Player.device)
+            try await Playlists(api: sync.api).delete(playlist.id, device: sync.device)
             changed()
         } catch {
             problem = "The playlist wasn't deleted. Try again."

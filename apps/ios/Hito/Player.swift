@@ -55,6 +55,7 @@ final class Player {
     private(set) var speed: Double = 1
     private var passes = RetryPasses()
     private let memory: QueueMemory
+    private let accountPlayback: AccountPlaybackStorage
     private let listening: ListeningProgress
     private var heardId: String?
     private var checkpoint = ProgressCheckpoint()
@@ -76,10 +77,8 @@ final class Player {
     private let log = Logger(subsystem: "app.hito", category: "player")
     private var loading: Task<Void, Never>?
     private var tried: Set<String> = []
-    private static let leaseKey = "app.hito.lease"
-    private static let leaseClientKey = "app.hito.lease-client"
     private var leaseId: String? {
-        didSet { UserDefaults.standard.set(leaseId, forKey: Self.leaseKey) }
+        didSet { accountPlayback.lease = leaseId }
     }
     private var listed: Double = 0
     private var ticker: Any?
@@ -108,28 +107,30 @@ final class Player {
     var buffering: Bool { stalls.buffering }
 
     let account: String
+    let device: String
 
     init(api: HitoAPI, account: String, artworkCache: ArtworkCache) {
         self.api = api
         self.account = account
         self.artworkCache = artworkCache
         memory = QueueMemory(account: account)
-        let previousClient = UserDefaults.standard.string(forKey: Self.leaseClientKey)
-        let client = "ios-\(UUID().uuidString.lowercased())"
-        UserDefaults.standard.set(client, forKey: Self.leaseClientKey)
+        let accountPlayback = AccountPlaybackStorage(account: account)
+        self.accountPlayback = accountPlayback
+        device = accountPlayback.device
+        let rotation = accountPlayback.rotateLeaseClient()
+        let client = rotation.client
         playback = Playback(api: api, client: client)
-        if let previousClient {
-            log.info("player.previous_run_leases_released")
+        if let previousClient = rotation.previousClient {
+            log.info("player.previous_run_cleanup_requested")
             Task { [playback] in await playback.releaseLeft(by: previousClient) }
         }
-        upcoming = UpcomingTracks(api: api, client: UpcomingTracks.clientTag(account: account))
-        likes = Likes(api: api, device: Self.device)
-        listening = ListeningProgress(api: api, device: Self.device)
-        if let left = UserDefaults.standard.string(forKey: Self.leaseKey) {
-            UserDefaults.standard.removeObject(forKey: Self.leaseKey)
-            log.info("player.leftover_lease_released")
-            Task { [playback] in await playback.release(left) }
+        if let previousLease = rotation.previousLease {
+            log.info("player.leftover_lease_cleanup_requested")
+            Task { [playback] in await playback.release(previousLease) }
         }
+        upcoming = UpcomingTracks(api: api, client: UpcomingTracks.clientTag(account: account))
+        likes = Likes(api: api, device: device)
+        listening = ListeningProgress(api: api, device: device)
         engine.automaticallyWaitsToMinimizeStalling = true
         engine.actionAtItemEnd = .pause
         ticker = engine.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] time in
@@ -481,14 +482,6 @@ final class Player {
         }
     }
 
-    static var device: String {
-        let key = "app.hito.device"
-        if let saved = UserDefaults.standard.string(forKey: key) { return saved }
-        let made = UUID().uuidString.lowercased()
-        UserDefaults.standard.set(made, forKey: key)
-        return made
-    }
-
     func stop() {
         guard !stopped else { return }
         stopped = true
@@ -530,6 +523,7 @@ final class Player {
 
     func clearAccountData() {
         stop()
+        accountPlayback.clearAfterStopping()
         memory.forget()
         StreamingQuality.clearPreferred(account: account)
         LyricChoices.clearAccountPreferences(account: account)

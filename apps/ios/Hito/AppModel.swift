@@ -30,6 +30,10 @@ final class AppModel {
     }
     private(set) var api: HitoAPI?
     private(set) var player: Player?
+    var accountSync: (api: HitoAPI, device: String)? {
+        guard let api, let player else { return nil }
+        return (api, player.device)
+    }
     private(set) var recent: [RecentServer] = []
     private(set) var artworkCache = ArtworkCache()
     private(set) var artworkRetries = ArtworkRetries()
@@ -189,7 +193,8 @@ final class AppModel {
     private func follow(_ step: Step) {
         switch step {
         case let .signedIn(address, user):
-            guard api?.address != address, let token = store.token(for: address) else { return }
+            let account = "\(address.origin.absoluteString)|\(user.id)"
+            guard api?.address != address || player?.account != account, let token = store.token(for: address) else { return }
             player?.stop()
             artworkCache = ArtworkCache()
             artworkRetries = ArtworkRetries()
@@ -197,7 +202,7 @@ final class AppModel {
             artworkSessionID = UUID()
             let api = HitoAPI(address: address, token: token)
             self.api = api
-            let player = Player(api: api, account: "\(address.origin.absoluteString)|\(user.id)", artworkCache: artworkCache)
+            let player = Player(api: api, account: account, artworkCache: artworkCache)
             self.player = player
             Task { await player.restore() }
         case .locked:

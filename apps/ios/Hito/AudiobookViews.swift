@@ -92,11 +92,11 @@ struct AudiobooksSection: View {
     }
 
     private func add(_ playlist: Playlist) async {
-        guard let api = model.api else { return }
+        guard let sync = model.accountSync else { return }
         adding = playlist.id
         defer { adding = nil }
         do {
-            try await Audiobooks(api: api).create(from: playlist.id, device: Player.device)
+            try await Audiobooks(api: sync.api).create(from: playlist.id, device: sync.device)
             problem = nil
             await load()
         } catch {
@@ -284,11 +284,11 @@ struct AudiobookView: View {
     }
 
     private func addBookmark(_ book: Audiobooks.Book, at current: (index: Int, position: Double)) async {
-        guard let api = model.api else { return }
+        guard let sync = model.accountSync else { return }
         saving = true
         defer { saving = false }
         do {
-            _ = try await Audiobooks(api: api).bookmark(book.anchors[current.index], at: Int(current.position * 1000), label: label.trimmingCharacters(in: .whitespaces), device: Player.device)
+            _ = try await Audiobooks(api: sync.api).bookmark(book.anchors[current.index], at: Int(current.position * 1000), label: label.trimmingCharacters(in: .whitespaces), device: sync.device)
             label = ""
             problem = nil
             await load()
@@ -298,11 +298,11 @@ struct AudiobookView: View {
     }
 
     private func remove(_ mark: Audiobooks.Bookmark, from book: Audiobooks.Book) async {
-        guard let api = model.api else { return }
+        guard let sync = model.accountSync else { return }
         saving = true
         defer { saving = false }
         do {
-            try await Audiobooks(api: api).removeBookmark(mark.id, from: book.playlist.id, device: Player.device)
+            try await Audiobooks(api: sync.api).removeBookmark(mark.id, from: book.playlist.id, device: sync.device)
             problem = nil
             await load()
         } catch {
