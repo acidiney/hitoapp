@@ -34,7 +34,7 @@ If a plugin is unavailable, out of date, or asks you to sign in again, open its 
 
 Your server operator controls the server and its backups. Plugin operators may receive requests sent to their services. Read the [iOS privacy policy](ios-privacy.md) to learn what the app stores and what it sends to plugins or other services.
 
-On supported servers, **Settings → Profile → Delete my account** asks for your current password and username, removes your account data from the active server database, and signs its sessions out. The only administrator cannot delete their account while no other administrator exists. Signing out alone does not delete your account. Server backups may keep data until they expire.
+On supported servers, **Settings → Profile → Delete my account** asks for your current password and username, removes your account data from the active server database, and signs its sessions out. An administrator must confirm that they understand the effect before deleting their account. If they are the last administrator, the server stays configured with setup closed, so nobody can manage it until its owner runs the [recovery command](../self-hosting/operations.md#recover-administrator-access). Other accounts and shared music remain. Older servers may reject this request. Update the server first. Signing out alone does not delete your account. Server backups may keep data until they expire.
 
 ## Report an app problem
 

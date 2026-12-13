@@ -97,6 +97,37 @@ docker compose start server
 
 To restore, stop the server, extract into a new empty Docker volume, and start a separate Hito instance against that volume. Keep the original volume until the restored library has been checked. A stopped local whole-volume backup was restored and migrated in an isolated container with byte, permission, ownership and database checks. Repeatable packaged backup/restore acceptance on every supported platform remains a release gate.
 
+## Recover administrator access
+
+If the last administrator deletes their account, setup stays closed. Existing member accounts and shared libraries remain available, but no account can administer the server. An operator with access to the machine can create one fresh administrator with the local `hito-server` recovery command. Recovery does not restore the deleted account or its private data. It grants the new administrator access to the existing shared libraries and creates no account session.
+
+For Docker, stop the server and make a whole-volume backup using the steps above. Omit the final start command there and leave it stopped until recovery completes. Confirm the deployment's Compose project and data volume before running maintenance. The example uses the repository Compose project and schema version 107, with the server image's `/data/hito.db` path and `hito-server` entrypoint. For another installation, use its Compose file, project, volume, image and expected schema version.
+
+```bash
+(
+  set +x
+  set -eu
+  set -o pipefail
+  docker compose stop server
+  unset username password
+  read -r -p 'New administrator username: ' username
+  read -r -s -p 'New administrator password: ' password
+  builtin printf '\n'
+  if builtin printf '%s\n%s\n' "$username" "$password" | docker compose run --rm --no-deps -T --entrypoint hito-server server recover-administrator --database /data/hito.db --expect-version 107; then
+    unset username password
+    docker compose start server
+  else
+    result=$?
+    unset username password
+    exit "$result"
+  fi
+)
+```
+
+The password is read without echo and passed over standard input. Run this in an interactive Bash shell with tracing disabled. Do not put the password in a command argument, environment variable, script file, terminal transcript or shell history. Use a unique password. If recovery fails, the server remains stopped in this example. Review the error code, verify the expected schema version and restore from backup only if needed. The recovery command refuses unrecognized databases, unexpected versions, installations that are not configured, username collisions and installations that still have an administrator. It never reopens public first-run setup.
+
+After recovery, start the server and sign in with the new account. Check that the existing shared libraries remain intact. Keep the backup until sign-in, library access and playback have been verified.
+
 ## Network and sessions
 
 The default listener is exposed only on `127.0.0.1`. A public installation needs an HTTPS reverse proxy and an exact `HITO_PUBLIC_ORIGIN` matching the browser URL. Set that environment variable in Compose when changing the origin. HTTPS makes session cookies Secure; cookies are always HttpOnly and SameSite Strict.

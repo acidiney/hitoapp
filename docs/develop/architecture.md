@@ -410,15 +410,19 @@ erDiagram
 
 ## Account deletion
 
-`Identity::delete_account` lets an administrator erase another account and everything it owns in one `BEGIN IMMEDIATE` transaction. It is current behavior and runs on the local development server (migration 0067). It is not part of a public release.
+An account deletion erases that account and everything it owns in one `BEGIN IMMEDIATE` transaction.
 
 ```mermaid
 flowchart TD
-  Admin[Administrator request] --> Rules{Rules}
-  Rules -->|not an administrator| F403[403]
-  Rules -->|unknown account| F404[404]
-  Rules -->|own account, wrong name, last administrator| F409[409]
-  Rules -->|allowed| Tx[One transaction]
+  Request[Delete request] --> Kind{Endpoint}
+  Kind -->|DELETE /account| Self{Self confirmation}
+  Self -->|current password and username| Tx[One transaction]
+  Self -->|final admin without confirm_admin_loss| F409[409]
+  Kind -->|DELETE /users/id| Admin{Admin authorization}
+  Admin -->|not an administrator| F403[403]
+  Admin -->|unknown account| F404[404]
+  Admin -->|self or wrong name| F409
+  Admin -->|another account| Tx
   Tx --> Ledger[Record managed download files in erased_download_files]
   Tx --> Scope[Open the account erasure scope]
   Scope --> Sessions[Revoke sessions and pending authorizations]
@@ -434,8 +438,9 @@ flowchart TD
 
 Rules, decided and tested:
 
-- Only an administrator may delete (403 otherwise). An unknown account is 404. The request carries the account name the administrator saw; a mismatch is 409 so a stale list cannot erase a different account.
-- Self-deletion is not allowed: an administrator who wants to leave signs in as another administrator (409). The last administrator is never deleted (409); today every server has exactly one administrator, so deleting any other account is always possible and the last-administrator guard is the safety net for a future second administrator.
+- Only an administrator may delete another account through `DELETE /users/{id}` (403 otherwise). An unknown account is 404. The request carries the account name the administrator saw; a mismatch is 409 so a stale list cannot erase a different account. This administrative endpoint cannot target the administrator's own account.
+- Self-deletion uses `DELETE /account` and requires the account's current password and username. A member or administrator can delete their own account.
+- Deleting the final administrator additionally requires `confirm_admin_loss: true` in `DELETE /account`. Without this explicit choice the request returns 409. This removes that administrator's account and all private data while keeping installation setup permanently closed. Existing member accounts and shared libraries remain. Until the host operator uses the local recovery command in [Docker operations](../self-hosting/operations.md#recover-administrator-access), no account can administer the installation.
 - Everything the account owns goes: sessions, PIN lock, preferences, likes, listening progress, history, playlists (including followed and imported ones and their tombstones), audiobook bookmarks, personal title and artist edits, per-account catalog rows, artist corrections (the existing erase steps, see [deletion and retention](../guide/library.md)), podcast subscriptions, episodes and receipts, download intents, retentions, receipts and files, provider installations (the encrypted credential is part of the installation row), pending authorizations, community reporter credentials, jobs, and the account's personal provider library with its recordings, sources and metadata observations.
 - Playlists are never shared between accounts, so none outlives its owner. Shared library files, recordings and releases stay because they belong to the library, not to the account. A deleted administrator's shared artist corrections stay in force without an author.
 - Managed download files are named by file and attempt, belong to exactly one account and are never shared. Their names are written to `erased_download_files` in the same transaction; the download worker deletes the files after the commit and after any restart, so a crash between the commit and the file removal leaves a ledger entry rather than an orphan. Only the host named in the entry drains it (one backend host per database is assumed), and a file that cannot be removed never blocks other entries or ordinary download cleanup.

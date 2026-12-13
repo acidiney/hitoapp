@@ -32,7 +32,7 @@ Some clients also offer an opt-in to report successful plays. When enabled and s
 
 ## Retention and deletion
 
-You can delete listening history from **Privacy & lock**. If your server and app version provide **Profile → Delete my account**, you can delete your account after confirming your username and password. Deletion removes account records from the active server database and revokes its sessions. Saved copy files are queued for cleanup and may take time to be removed. An administrator cannot delete their account while they are the last administrator. Older server versions may not support account self-deletion. Signing out alone does not delete server data. The server operator controls backups and when expired backups are removed.
+You can delete listening history from **Privacy & lock**. If your server and app version provide **Profile → Delete my account**, you can delete your account after confirming your username and password. Deletion removes account records from the active server database and revokes its sessions. Saved copy files are queued for cleanup and may take time to be removed. An administrator must confirm that they understand the effect before deleting their account. If they are the last administrator, the server remains configured with setup closed. Other accounts and shared music remain, and the machine owner must use the local recovery command to restore server management. Older server versions may reject this request or may not support account self-deletion. Signing out alone does not delete server data. The server operator controls backups and when expired backups are removed.
 
 ## Advertising and tracking
 
