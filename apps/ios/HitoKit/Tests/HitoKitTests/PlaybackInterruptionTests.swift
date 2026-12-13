@@ -32,6 +32,18 @@ import Testing
         #expect(!playback.mayPlay)
     }
 
+    @Test func aConfirmedEngineResumeRestoresOnlyAnActivePlaybackIntent() {
+        var playback = PlaybackInterruption()
+        playback.requestPlay()
+        #expect(playback.canReconcilePlayingState(engineIsPlaying: true))
+        #expect(!playback.canReconcilePlayingState(engineIsPlaying: false))
+        playback.requestPause()
+        #expect(!playback.canReconcilePlayingState(engineIsPlaying: true))
+        playback.requestPlay()
+        #expect(playback.handle(.began) == .hold)
+        #expect(!playback.canReconcilePlayingState(engineIsPlaying: true))
+    }
+
     @Test func anEndWithoutShouldResumeDoesNotKeepAStalePlaybackIntent() {
         var playback = PlaybackInterruption()
         playback.requestPlay()

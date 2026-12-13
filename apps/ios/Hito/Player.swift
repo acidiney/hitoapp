@@ -1216,8 +1216,14 @@ final class Player {
     }
 
     private func truth() -> StallWatch.Engine {
+        let engineStatus = engine.timeControlStatus
+        if state == .paused, queue.current != nil, !checkpoint.isFinished,
+           interruption.canReconcilePlayingState(engineIsPlaying: engineStatus == .playing) {
+            log.info("player.engine_resumed")
+            state = .playing
+        }
         guard state == .playing else { return .stopped }
-        switch engine.timeControlStatus {
+        switch engineStatus {
         case .playing:
             handoffStarting = nil
             return .playing

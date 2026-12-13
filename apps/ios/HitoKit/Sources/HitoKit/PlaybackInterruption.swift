@@ -19,6 +19,10 @@ public struct PlaybackInterruption: Sendable {
     public var isInterrupted: Bool { interrupted }
     public var hasPlaybackIntent: Bool { playbackRequested }
 
+    public func canReconcilePlayingState(engineIsPlaying: Bool) -> Bool {
+        mayPlay && engineIsPlaying
+    }
+
     public mutating func requestPlay() {
         playbackRequested = true
         interrupted = false
