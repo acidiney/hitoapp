@@ -5,6 +5,7 @@ struct ServerAddressView: View {
     @Environment(AppModel.self) private var model
     @State private var input = ""
     @State private var search: Task<Void, Never>?
+    @State private var searchAttempt = UUID()
     @State private var looking = false
     @State private var fieldProblem: String?
     @State private var problem: [String] = []
@@ -14,8 +15,7 @@ struct ServerAddressView: View {
     var body: some View {
         Screen {
             TextAction(title: "Back", icon: "chevron-left", color: Theme.soft) {
-                search?.cancel()
-                model.cancelConnectionSearch()
+                cancelSearch()
                 model.backToChoice()
             }
             Heading(title: "Connect to a server")
@@ -48,9 +48,7 @@ struct ServerAddressView: View {
                     Text("Looking for Hito…").foregroundStyle(Theme.soft)
                     Spacer()
                     TextAction(title: "Cancel") {
-                        search?.cancel()
-                        model.cancelConnectionSearch()
-                        looking = false
+                        cancelSearch()
                     }
                 }
             } else {
@@ -77,18 +75,35 @@ struct ServerAddressView: View {
         }
         focused = false
         looking = true
+        let attempt = UUID()
+        searchAttempt = attempt
         search = Task {
-            defer { looking = false }
+            defer {
+                if searchAttempt == attempt {
+                    looking = false
+                    search = nil
+                }
+            }
             do {
                 try await model.find(typed)
             } catch is CancellationError {
+                guard searchAttempt == attempt else { return }
                 focused = true
             } catch {
+                guard searchAttempt == attempt else { return }
                 problem = ConnectionMessage.lines(for: error, display: typed.display, host: typed.candidates[0].host)
                 canRetry = ConnectionMessage.canRetry(error)
                 focused = true
             }
         }
+    }
+
+    private func cancelSearch() {
+        searchAttempt = UUID()
+        search?.cancel()
+        search = nil
+        model.cancelConnectionSearch()
+        looking = false
     }
 }
 
