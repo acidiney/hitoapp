@@ -3,6 +3,7 @@ use axum::{
     body::Body,
     http::{Request, StatusCode},
 };
+use hito_core::test_support::hang_guard::hang_guard;
 use serde_json::json;
 use tower::ServiceExt;
 
@@ -238,6 +239,41 @@ async fn repeated_sign_in_attempts_are_rate_limited() {
         )
         .await
         .0,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+}
+
+#[tokio::test]
+async fn repeated_account_deletion_password_attempts_are_rate_limited() {
+    let (_dir, app) = app().await;
+    let token = hang_guard(
+        "security test administrator fixture must be ready",
+        super::support::admin(&app),
+    )
+    .await;
+    let request = json!({
+        "username": "not the account username",
+        "current_password": "administrator test password"
+    });
+
+    for _ in 0..10 {
+        assert_eq!(
+            call(
+                &app,
+                "DELETE",
+                "/api/v1/account",
+                request.clone(),
+                Some(&token)
+            )
+            .await
+            .0,
+            StatusCode::CONFLICT
+        );
+    }
+    assert_eq!(
+        call(&app, "DELETE", "/api/v1/account", request, Some(&token))
+            .await
+            .0,
         StatusCode::TOO_MANY_REQUESTS
     );
 }
