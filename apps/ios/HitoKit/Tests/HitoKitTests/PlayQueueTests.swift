@@ -240,6 +240,18 @@ import Testing
         #expect(failures.advanceAfterFailure(in: &queue)?.id == "a")
         #expect(failures.advanceAfterFailure(in: &queue) == nil)
     }
+
+    @Test func aQueueEditRefreshesTheBoundedFailureWalk() {
+        var queue = PlayQueue()
+        queue.start([track("a"), track("b")], at: 0, from: "Fixture Album")
+        var failures = PlayQueue.FailureWalk()
+
+        #expect(failures.advanceAfterFailure(in: &queue)?.id == "b")
+        #expect(failures.advanceAfterFailure(in: &queue) == nil)
+        queue.playNext(track("c"))
+        failures.reset()
+        #expect(failures.advanceAfterFailure(in: &queue)?.id == "c")
+    }
 }
 
 @Suite struct PlayQueueOrderTests {

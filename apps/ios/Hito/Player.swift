@@ -60,7 +60,12 @@ final class Player {
     private var heardId: String?
     private var checkpoint = ProgressCheckpoint()
     private var fallbackEnabled = true
-    private var resumeAt: Double?
+    private var fallbackRefresh: Task<Void, Never>?
+    private var resumePosition = PlaybackResumePosition()
+    private var resumeAt: Double? {
+        get { queue.current.flatMap { resumePosition.position(for: $0.id) } }
+        set { resumePosition.set(newValue, for: queue.current?.id) }
+    }
     private var chapters: [String: AudiobookAnchor] = [:]
     private var remembered: Double = 0
     private var playingAudio: AudioRequest?
@@ -205,20 +210,22 @@ final class Player {
 
     private func deliver(_ announcement: Announcement) {
         let started = ContinuousClock.now
-        Task { [weak self, upcoming, log] in
+        Task { [self, upcoming, log] in
             let outcome = await upcoming.announce(announcement)
             let elapsed = Int((ContinuousClock.now - started) / .milliseconds(1))
             log.info("player.upcoming_announced outcome=\(String(describing: outcome), privacy: .public) playing=\(announcement.current != nil, privacy: .public) upcoming=\(announcement.upcoming.count, privacy: .public) ms=\(elapsed, privacy: .public)")
-            guard let self else { return }
-            guard !self.stopped else { return }
-            self.pace.finished(outcome, at: .now)
-            self.scheduleAnnouncement()
+            guard let stop = pace.finished(outcome, at: .now) else {
+                scheduleAnnouncement()
+                return
+            }
+            deliver(stop)
         }
     }
 
     private func refreshFallback() {
-        Task { [weak self, api] in
-            guard let order = try? await SourceOrder(api: api).load() else { return }
+        fallbackRefresh?.cancel()
+        fallbackRefresh = Task { [weak self, api] in
+            guard let order = try? await SourceOrder(api: api).load(), !Task.isCancelled else { return }
             self?.fallbackEnabled = order.fallback
         }
     }
@@ -276,8 +283,8 @@ final class Player {
         }
         invalidatePrequeue()
         chapters = [:]
-        resumeAt = seconds > 0 ? seconds : nil
         queue.start(tracks, at: index, from: context, playlist: playlist)
+        resumeAt = seconds > 0 ? seconds : nil
         load(queue.current)
     }
 
@@ -429,17 +436,20 @@ final class Player {
     func playNext(_ track: Track) {
         invalidatePrequeue()
         queue.playNext(track)
+        failureWalk.reset()
     }
 
     func clearUpcoming() {
         invalidatePrequeue()
         queue.clearUpcoming()
+        failureWalk.reset()
         removed = nil
     }
 
     func remove(upcoming track: Track) {
         invalidatePrequeue()
         guard let undo = queue.remove(upcoming: track.id) else { return }
+        failureWalk.reset()
         removed = (track, undo)
     }
 
@@ -447,12 +457,14 @@ final class Player {
         guard let removed else { return }
         invalidatePrequeue()
         queue.restore(removed.undo)
+        failureWalk.reset()
         self.removed = nil
     }
 
     func move(upcoming id: String, by offset: Int) {
         invalidatePrequeue()
         queue.move(upcoming: id, by: offset)
+        failureWalk.reset()
     }
 
     var shuffled: Bool { queue.shuffled }
@@ -462,6 +474,7 @@ final class Player {
         invalidatePrequeue()
         var generator = SystemRandomNumberGenerator()
         queue.setShuffle(!queue.shuffled, using: &generator)
+        failureWalk.reset()
     }
 
     func setSpeed(_ chosen: Double) {
@@ -479,6 +492,7 @@ final class Player {
         case .list: .track
         case .track: .off
         }
+        failureWalk.reset()
     }
 
     func isLiked(_ track: Track) -> Bool {
@@ -521,6 +535,8 @@ final class Player {
         requestPlayback()
         failureWalk.reset()
         invalidatePrequeue()
+        preflight?.cancel()
+        preflight = nil
         loading?.cancel()
         notice = nil
         let wasPlaying = state == .playing
@@ -529,7 +545,10 @@ final class Player {
         loading = Task { [weak self, playback, wasPlaying] in
             do {
                 let audio = try await playback.prepare(track.id, source: id)
-                guard let self, !Task.isCancelled else { return }
+                guard let self, !Task.isCancelled else {
+                    await playback.release(audio.leaseId)
+                    return
+                }
                 self.tried = []
                 self.attach(audio, picked: true)
                 self.seek(to: resume)
@@ -555,15 +574,22 @@ final class Player {
         requestPlayback()
         failureWalk.reset()
         invalidatePrequeue()
+        preflight?.cancel()
+        preflight = nil
         loading?.cancel()
         notice = nil
         let wasPlaying = state == .playing
         state = .loading
         let resume = position
-        loading = Task { [weak self, playback, wasPlaying, allowingSourceFallback = fallbackEnabled] in
+        loading = Task { [weak self, playback, wasPlaying] in
             do {
-                let audio = try await playback.acquire(track.id, skipping: [], allowingSourceFallback: allowingSourceFallback)
+                await self?.fallbackRefresh?.value
                 guard let self, !Task.isCancelled else { return }
+                let audio = try await playback.acquire(track.id, skipping: [], allowingSourceFallback: self.fallbackEnabled)
+                guard !Task.isCancelled else {
+                    await playback.release(audio.leaseId)
+                    return
+                }
                 self.tried = []
                 self.attach(audio)
                 self.seek(to: resume)
@@ -639,6 +665,7 @@ final class Player {
         lastProgress = nil
         invalidatePrequeue(preservingWarmFor: track?.id)
         settle()
+        checkpoint.waitingForNewItem()
         defer { remember() }
         loading?.cancel()
         tried = []
@@ -647,10 +674,7 @@ final class Player {
         notice = nil
         guard let track else { return stopPlayback() }
         guard !interruption.isInterrupted, interruption.mayPlay else {
-            if interruptedTrackID != track.id {
-                resumeAt = interruption.isInterrupted ? 0 : resumeAt
-                position = resumeAt ?? 0
-            }
+            position = resumeAt ?? 0
             duration = Double(track.durationMs) / 1000
             listed = duration
             sourceLabel = nil
@@ -716,10 +740,15 @@ final class Player {
         engine.pause()
         publish()
         loadArtwork(for: track)
-        loading = Task { [weak self, playback, tried, allowingSourceFallback = fallbackEnabled] in
+        loading = Task { [weak self, playback, tried] in
             do {
-                let audio = try await playback.acquire(track.id, skipping: tried, allowingSourceFallback: allowingSourceFallback)
+                await self?.fallbackRefresh?.value
                 guard let self, !Task.isCancelled else { return }
+                let audio = try await playback.acquire(track.id, skipping: tried, allowingSourceFallback: self.fallbackEnabled)
+                guard !Task.isCancelled else {
+                    await playback.release(audio.leaseId)
+                    return
+                }
                 self.attach(audio)
             } catch is CancellationError {
             } catch let Playback.Problem.notFound(reason, retryable) {
@@ -773,11 +802,13 @@ final class Player {
               prequeueContext == nil, prequeued == nil,
               let target, target != queue.current?.id else { return }
         let id = UUID()
-        let task = Task { [weak self, playback, allowingSourceFallback = fallbackEnabled] in
+        let task = Task { [weak self, playback] in
             while true {
                 let audio: AudioRequest
                 do {
-                    audio = try await playback.acquire(target, allowingSourceFallback: allowingSourceFallback)
+                    await self?.fallbackRefresh?.value
+                    guard let self, self.warming?.id == id, !Task.isCancelled else { return }
+                    audio = try await playback.acquire(target, allowingSourceFallback: self.fallbackEnabled)
                 } catch {
                     guard let self, self.warming?.id == id, !Task.isCancelled else { return }
                     if let problem = error as? HitoAPI.Problem, self.handleSessionFailure(problem) {
@@ -947,7 +978,7 @@ final class Player {
     }
 
     private func adopt(_ staged: PrequeuedItem, track: Track, reason: HandoffReason) {
-        let shouldPlay = reason == .ended || state == .playing
+        let shouldPlay = interruption.shouldPlayHandoff(ended: reason == .ended, wasPlaying: state == .playing)
         artworkTask?.cancel()
         artworkTask = nil
         itemStatus = staged.item.observe(\.status) { [weak self] item, _ in
@@ -1376,6 +1407,7 @@ final class Player {
         retrying = nil
         replaceItems(with: nil)
         if let following = failureWalk.advanceAfterFailure(in: &queue) {
+            checkpoint.waitingForNewItem()
             tried = []
             start(following)
         } else {

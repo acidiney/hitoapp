@@ -23,6 +23,10 @@ public struct PlaybackInterruption: Sendable {
         mayPlay && engineIsPlaying
     }
 
+    public func shouldPlayHandoff(ended: Bool, wasPlaying: Bool) -> Bool {
+        mayPlay && (ended || wasPlaying)
+    }
+
     public mutating func requestPlay() {
         playbackRequested = true
         interrupted = false

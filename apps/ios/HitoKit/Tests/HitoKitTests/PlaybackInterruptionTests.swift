@@ -99,4 +99,19 @@ import Testing
         playback.requestPlay()
         #expect(playback.mayPlay)
     }
+
+    @Test func anEndOfTrackHandoffCannotAutoplayAfterPause() {
+        var playback = PlaybackInterruption()
+        playback.requestPlay()
+        playback.requestPause()
+        #expect(!playback.shouldPlayHandoff(ended: true, wasPlaying: true))
+    }
+
+    @Test func anEndOfTrackHandoffAutoplaysOnlyWithPlaybackIntent() {
+        var playback = PlaybackInterruption()
+        playback.requestPlay()
+        #expect(playback.shouldPlayHandoff(ended: true, wasPlaying: false))
+        playback.requestPause()
+        #expect(!playback.shouldPlayHandoff(ended: false, wasPlaying: true))
+    }
 }

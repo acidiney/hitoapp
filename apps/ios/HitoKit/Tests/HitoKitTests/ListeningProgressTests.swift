@@ -67,4 +67,24 @@ import Testing
         #expect(checkpoint.observe(15) == nil)
         #expect(checkpoint.isFinished)
     }
+
+    @Test func loadingANewTrackDetachesThePreviousProgressUntilPresentation() {
+        var checkpoint = ProgressCheckpoint()
+        #expect(checkpoint.observe(80) == 80)
+        checkpoint.waitingForNewItem()
+        #expect(!checkpoint.isFinished)
+        #expect(checkpoint.settle(30) == nil)
+        checkpoint.presentedNewItem()
+        #expect(checkpoint.settle(30) == 30)
+    }
+
+    @Test func loadingANewTrackRetiresThePreviousFinishedState() {
+        var checkpoint = ProgressCheckpoint()
+        #expect(checkpoint.finish(at: 90) == 90)
+        checkpoint.waitingForNewItem()
+        #expect(!checkpoint.isFinished)
+        #expect(checkpoint.observe(12) == nil)
+        checkpoint.presentedNewItem()
+        #expect(checkpoint.observe(12) == 12)
+    }
 }
