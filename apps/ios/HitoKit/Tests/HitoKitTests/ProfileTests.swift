@@ -108,6 +108,32 @@ import Testing
         #expect(fake.requests.first?.json == ["username": "tester", "current_password": "current secret"])
     }
 
+    @Test func deletingTheLastAdministratorRequiresAnExplicitConfirmationField() async throws {
+        let fake = FakeServer(routes: ["DELETE /api/v1/account": .text(204, "")])
+        try await Profile(api: api(fake)).deleteAccount(
+            username: "admin", currentPassword: "current secret", confirmAdministratorLoss: true
+        )
+        let adminBody = try #require(fake.requests.first?.object)
+        #expect(adminBody["username"] as? String == "admin")
+        #expect(adminBody["current_password"] as? String == "current secret")
+        #expect(adminBody["confirm_admin_loss"] as? Bool == true)
+
+        let member = FakeServer(routes: ["DELETE /api/v1/account": .text(204, "")])
+        try await Profile(api: api(member)).deleteAccount(username: "member", currentPassword: "current secret")
+        #expect(member.requests.first?.json == ["username": "member", "current_password": "current secret"])
+    }
+
+    @Test func rejectedAdministratorConfirmationDoesNotRetryWithoutTheFlag() async {
+        let fake = FakeServer(routes: ["DELETE /api/v1/account": .json(422, #"{"code":"json_data","message":"unsupported field"}"#)])
+        await #expect(throws: Profile.DeleteAccountProblem.administratorConfirmationRejected) {
+            try await Profile(api: api(fake)).deleteAccount(
+                username: "admin", currentPassword: "current secret", confirmAdministratorLoss: true
+            )
+        }
+        #expect(fake.requests.count == 1)
+        #expect(fake.requests.first?.object?["confirm_admin_loss"] as? Bool == true)
+    }
+
     @Test func deletingTheCurrentAccountExplainsLastAdministratorAndUnsupportedServers() async {
         let conflict = FakeServer(routes: ["DELETE /api/v1/account": .json(409, #"{"code":"conflict","message":"Conflict"}"#)])
         await #expect(throws: Profile.DeleteAccountProblem.conflict) {
