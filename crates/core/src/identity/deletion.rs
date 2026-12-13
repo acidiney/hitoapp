@@ -17,8 +17,14 @@ impl Identity {
         let current_hash = self
             .confirm_password(actor, request.current_password)
             .await?;
-        self.erase_account(actor, actor.id(), &request.username, Some(&current_hash))
-            .await
+        self.erase_account(
+            actor,
+            actor.id(),
+            &request.username,
+            Some(&current_hash),
+            request.confirm_admin_loss,
+        )
+        .await
     }
 
     #[tracing::instrument(level = "info", skip_all, err(Debug), fields(operation = "account_delete", request_id = %Uuid::new_v4()))]
@@ -34,7 +40,7 @@ impl Identity {
                 "Sign in as another administrator to delete this account".into(),
             ));
         }
-        self.erase_account(actor, account, &request.username, None)
+        self.erase_account(actor, account, &request.username, None, false)
             .await
     }
 
@@ -44,6 +50,7 @@ impl Identity {
         account: &str,
         expected_username: &str,
         expected_password_hash: Option<&str>,
+        confirm_admin_loss: bool,
     ) -> Result<AccountDeletion> {
         let started = Instant::now();
         let mut tx = self.store.pool.begin_with("BEGIN IMMEDIATE").await?;
@@ -74,9 +81,9 @@ impl Identity {
                     .bind(account)
                     .fetch_one(&mut *tx)
                     .await?;
-            if others == 0 {
+            if others == 0 && !confirm_admin_loss {
                 return Err(Error::Conflict(
-                    "The last administrator cannot be deleted".into(),
+                    "Confirm deleting the last administrator to continue".into(),
                 ));
             }
         }

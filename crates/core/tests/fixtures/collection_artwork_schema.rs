@@ -57,6 +57,8 @@ pub mod follow_approval_schema;
 pub mod genre_schema;
 #[path = "artist_identity_selection_schema.rs"]
 pub mod identity_schema;
+#[path = "installation_state_schema.rs"]
+pub mod installation_state_schema;
 #[path = "listening_history_schema.rs"]
 pub mod listening_history_schema;
 #[path = "artist_match_schema.rs"]
@@ -590,6 +592,10 @@ pub async fn reference_106() -> SqliteConnection {
     automatic_copy_plays_schema::reference(reference_105().await).await
 }
 
+pub async fn reference_107() -> SqliteConnection {
+    installation_state_schema::reference(reference_106().await).await
+}
+
 pub async fn assert_current(connection: &mut SqliteConnection) {
     assert_version(connection, latest_version()).await;
 }
@@ -651,6 +657,7 @@ pub async fn assert_version(connection: &mut SqliteConnection, version: i64) {
         104 => reference_104().await,
         105 => reference_105().await,
         106 => reference_106().await,
+        107 => reference_107().await,
         _ => panic!("The schema fixture requires an exact supported migration endpoint"),
     };
     assert!(
@@ -908,6 +915,12 @@ pub async fn assert_version(connection: &mut SqliteConnection, version: i64) {
             .iter()
             .copied()
             .filter(|_| version >= 102),
+    )
+    .chain(
+        installation_state_schema::TABLES
+            .iter()
+            .copied()
+            .filter(|_| version >= 107),
     ) {
         let columns: Vec<Column> = sqlx::query_as("SELECT cid,name,type,\"notnull\",dflt_value,pk,hidden FROM pragma_table_xinfo(?) ORDER BY cid")
             .bind(table).fetch_all(&mut *connection).await.unwrap();
