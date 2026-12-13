@@ -6,6 +6,12 @@ public struct ListeningHistory: Sendable {
         public let positionMs: Int
 
         public var id: String { track.id }
+
+        public var resumePosition: Double {
+            let duration = track.durationMs
+            if duration > 0, positionMs >= duration - 500 { return 0 }
+            return Double(positionMs) / 1000
+        }
     }
 
     public struct Found: Equatable, Sendable {

@@ -7,6 +7,32 @@ public struct AudioRequest: Equatable, Sendable {
     public let sourceLabel: String
     public let url: URL
     public let headers: [String: String]
+
+    public func sessionCookie(for assetURL: URL, api: HitoAPI) -> HTTPCookie? {
+        guard UUID(uuidString: leaseId) != nil,
+              api.address.isSameServer(as: assetURL),
+              api.address.isSameServer(as: url),
+              assetURL.user == nil, assetURL.password == nil, assetURL.fragment == nil,
+              url.user == nil, url.password == nil, url.fragment == nil,
+              url.path == api.address.url(["api", "v1", "playback", "leases", leaseId, "audio"]).path,
+              assetURL.path == api.address.url(["api", "v1", "playback", "leases", leaseId, "audio"]).path,
+              headers == api.authorization else { return nil }
+        let token = api.token
+        guard !token.isEmpty else { return nil }
+        let port = String(assetURL.port ?? (assetURL.scheme == "https" ? 443 : 80))
+        var properties: [HTTPCookiePropertyKey: Any] = [
+            .name: "hito_session",
+            .value: token,
+            .path: assetURL.path,
+            .version: "1",
+            .port: port,
+            .originURL: api.address.origin,
+            .discard: "TRUE",
+            HTTPCookiePropertyKey("HttpOnly"): "TRUE",
+        ]
+        if assetURL.scheme == "https" { properties[.secure] = "TRUE" }
+        return HTTPCookie(properties: properties)
+    }
 }
 
 public struct PlaybackSource: Equatable, Identifiable, Sendable {
@@ -136,8 +162,8 @@ public struct Playback: Sendable {
     }
 
     public func prepare(_ recordingId: String, source chosen: String) async throws -> AudioRequest {
-        let others = try await listed(recordingId).map(\.id).filter { $0 != chosen }
-        return try await prepare(recordingId, skipping: Set(others))
+        var attempted = Set<String>()
+        return try await prepare(recordingId, allowingSourceFallback: true, attempted: &attempted) { $0.id == chosen }
     }
 
     public func renew(_ audio: AudioRequest) async throws -> AudioRequest {
@@ -157,26 +183,41 @@ public struct Playback: Sendable {
         try await api.get(["api", "v1", "recordings", recordingId, "playback-sources"], as: [Source].self)
     }
 
-    public func acquire(_ recordingId: String, skipping tried: Set<String> = []) async throws -> AudioRequest {
+    public func acquire(_ recordingId: String, skipping tried: Set<String> = [], allowingSourceFallback: Bool = true) async throws -> AudioRequest {
+        var attempted = tried
         do {
-            return try await prepare(recordingId, skipping: tried)
+            return try await prepare(recordingId, allowingSourceFallback: allowingSourceFallback, attempted: &attempted)
         } catch Problem.noReadySource {
+            guard SourceFallback.allows(tried: attempted.count, enabled: allowingSourceFallback) else { throw Problem.noReadySource }
             let lookup = try await lookup(recordingId, request: UUID())
             if case let .notFound(reason) = lookup.finding {
                 throw Problem.notFound(reason, retryable: lookup.retryable)
             }
-            return try await prepare(recordingId, skipping: tried)
+            return try await prepare(recordingId, allowingSourceFallback: allowingSourceFallback, attempted: &attempted)
         }
     }
 
-    public func prepare(_ recordingId: String, skipping tried: Set<String> = []) async throws -> AudioRequest {
+    public func prepare(_ recordingId: String, skipping tried: Set<String> = [], allowingSourceFallback: Bool = true) async throws -> AudioRequest {
+        var attempted = tried
+        return try await prepare(recordingId, allowingSourceFallback: allowingSourceFallback, attempted: &attempted)
+    }
+
+    private func prepare(_ recordingId: String, allowingSourceFallback: Bool, attempted: inout Set<String>, where include: (Source) -> Bool = { _ in true }) async throws -> AudioRequest {
         let sources = try await listed(recordingId)
-        for source in sources where source.ready && !tried.contains(source.id) {
+        var inconclusive: HitoAPI.Problem?
+        for source in sources where source.ready && include(source) {
+            guard SourceFallback.allows(tried: attempted.count, enabled: allowingSourceFallback) else { break }
+            if attempted.contains(source.id) { continue }
             try Task.checkCancellation()
+            attempted.insert(source.id)
             let lease: Lease
             do {
                 lease = try await begin(Begin(recordingId: recordingId, sourceId: source.id, client: client, requestId: client.map { _ in UUID().uuidString.lowercased() }))
-            } catch HitoAPI.Problem.refused {
+            } catch HitoAPI.Problem.refused(404), HitoAPI.Problem.refused(409) {
+                guard allowingSourceFallback else { throw Problem.noReadySource }
+                continue
+            } catch HitoAPI.Problem.unexpected(502) where allowingSourceFallback {
+                inconclusive = .unexpected(502)
                 continue
             }
             return AudioRequest(
@@ -188,6 +229,7 @@ public struct Playback: Sendable {
                 headers: api.authorization
             )
         }
+        if let inconclusive { throw inconclusive }
         throw Problem.noReadySource
     }
 }

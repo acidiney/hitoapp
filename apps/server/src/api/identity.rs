@@ -12,8 +12,9 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use hito_core::{
-    AccountSummary, AuthSession, ChangePassword, Credentials, DeleteAccount, LockStatus, RemovePin,
-    Services, SessionInfo, SessionsRevoked, SetPin, Unlock, UpdateDisplayName, User,
+    AccountSummary, AuthSession, ChangePassword, Credentials, DeleteAccount, DeleteOwnAccount,
+    LockStatus, RemovePin, Services, SessionInfo, SessionsRevoked, SetPin, Unlock,
+    UpdateDisplayName, User,
 };
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -206,6 +207,25 @@ pub async fn change_password(
     Ok(Json(
         services.identity.change_password(&actor, request).await?,
     ))
+}
+
+#[utoipa::path(delete, path = "/api/v1/account", operation_id = "delete_own_account", request_body = DeleteOwnAccount,
+    security(("session" = []), ("bearer" = [])), responses(
+    (status = 204), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse),
+    (status = 409, body = ErrorResponse), (status = 400, body = ErrorResponse),
+    (status = 413, body = ErrorResponse), (status = 415, body = ErrorResponse),
+    (status = 422, body = ErrorResponse), (status = 423, body = ErrorResponse), (status = 429, body = ErrorResponse),
+))]
+pub async fn delete_own_account(
+    State(services): State<Services>,
+    Account(actor): Account,
+    JsonBody(request): JsonBody<DeleteOwnAccount>,
+) -> ApiResult<StatusCode> {
+    services
+        .identity
+        .delete_own_account(&actor, request)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(get, path = "/api/v1/account/sessions", security(("session" = []), ("bearer" = [])), responses(

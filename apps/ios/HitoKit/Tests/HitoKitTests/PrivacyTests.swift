@@ -17,7 +17,7 @@ import Testing
             "GET /api/v1/metadata/settings": .json(200, lookups),
         ])
         let settings = try await privacy(fake).load()
-        #expect(settings == PrivacySettings(pinEnabled: true, idleMinutes: 15, history: false, artistLookup: true, artwork: false))
+        #expect(settings == PrivacySettings(pinEnabled: true, idleMinutes: 15, history: false, artistLookup: true, artwork: false, automaticServiceSearch: true))
     }
 
     @Test func lockingNowAsksTheServerToLock() async throws {
@@ -44,6 +44,26 @@ import Testing
         #expect(fake.requests.first?.object?.keys.sorted() == ["automatic_artwork"])
         #expect(fake.requests.first?.object?["automatic_artwork"] as? Bool == false)
         #expect(saved.artwork == false && saved.artistLookup == true)
+    }
+
+    @Test func serviceSearchPreferenceIsLoadedAndSavedIndependently() async throws {
+        let updated = #"{"revision":4,"enabled":true,"providers":[],"automatic_artist_lookup":true,"automatic_artwork":false,"automatic_service_search":false}"#
+        let fake = FakeServer(routes: ["PUT /api/v1/metadata/automation": .json(200, updated)])
+        let saved = try await privacy(fake).saveLookup(.serviceSearch, false)
+        #expect(fake.requests.first?.object?.keys.sorted() == ["automatic_service_search"])
+        #expect(fake.requests.first?.object?["automatic_service_search"] as? Bool == false)
+        #expect(saved.automaticServiceSearch == false)
+    }
+
+    @Test func oldServersWithoutServiceSearchPreferenceKeepItUnavailable() async throws {
+        let oldLookups = #"{"revision":3,"enabled":true,"providers":[],"automatic_artist_lookup":true,"automatic_artwork":false}"#
+        let fake = FakeServer(routes: [
+            "GET /api/v1/account/lock": .json(200, #"{"pin_enabled":false,"idle_minutes":0,"locked":false}"#),
+            "GET /api/v1/history/preferences": .json(200, #"{"enabled":true}"#),
+            "GET /api/v1/metadata/settings": .json(200, oldLookups),
+        ])
+        let settings = try await privacy(fake).load()
+        #expect(settings.automaticServiceSearch == nil)
     }
 
     @Test func changingTheLockNeedsThePasswordAndKeepsThePinWhenNoneIsGiven() async throws {

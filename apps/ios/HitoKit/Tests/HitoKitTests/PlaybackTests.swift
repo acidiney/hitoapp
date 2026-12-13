@@ -104,14 +104,161 @@ import Testing
     }
 
     @Test func aRefusedLeaseMovesOnToTheNextSource() async throws {
+        for status in [404, 409] {
+            let fake = FakeServer(routes: [
+                "GET /api/v1/recordings/r1/playback-sources": .json(200, sources),
+                "POST /api/v1/playback/leases": .json(status, #"{"error":"Source is not available"}"#),
+            ])
+            await #expect(throws: Playback.Problem.noReadySource) {
+                try await playback(fake).prepare("r1")
+            }
+            #expect(fake.requests.filter { $0.line == "POST /api/v1/playback/leases" }.compactMap { $0.json?["source_id"] } == ["s1", "s2"])
+        }
+    }
+
+    @Test func disabledFallbackStopsAfterTheFirstRefusedReadySource() async {
         let fake = FakeServer(routes: [
             "GET /api/v1/recordings/r1/playback-sources": .json(200, sources),
-            "POST /api/v1/playback/leases": .json(409, #"{"error":"Source is not available"}"#),
+            "POST /api/v1/playback/leases": .json(404, #"{"error":"Source is not available"}"#),
         ])
         await #expect(throws: Playback.Problem.noReadySource) {
+            try await playback(fake).acquire("r1", allowingSourceFallback: false)
+        }
+        #expect(fake.requests.filter { $0.line == "POST /api/v1/playback/leases" }.compactMap { $0.json?["source_id"] } == ["s1"])
+        #expect(!fake.requests.contains { $0.line == "POST /api/v1/recordings/r1/sources/resolve" })
+    }
+
+    @Test func failedLeaseAttemptsCountAgainstTheSixSourceLimit() async {
+        let manySources = (0..<8).map { index in
+            #"{"id":"s\#(index)","recording_id":"r1","provider":"service","label":"Service","ready":true,"can_prepare":false}"#
+        }.joined(separator: ",")
+        let fake = FakeServer(routes: [
+            "GET /api/v1/recordings/r1/playback-sources": .json(200, "[\(manySources)]"),
+            "POST /api/v1/playback/leases": .json(502, #"{"error":"Temporarily unavailable"}"#),
+        ])
+        await #expect(throws: HitoAPI.Problem.unexpected(502)) {
             try await playback(fake).prepare("r1")
         }
-        #expect(fake.requests.filter { $0.line == "POST /api/v1/playback/leases" }.compactMap { $0.json?["source_id"] } == ["s1", "s2"])
+        #expect(fake.requests.filter { $0.line == "POST /api/v1/playback/leases" }.count == SourceFallback.attempts)
+    }
+
+    @Test func inconclusiveLeaseFailuresPropagateInsteadOfBecomingNoSource() async {
+        func failure(_ answer: FakeServer.Answer) async -> HitoAPI.Problem? {
+            let fake = FakeServer(routes: [
+                "GET /api/v1/recordings/r1/playback-sources": .json(200, sources),
+                "POST /api/v1/playback/leases": answer,
+            ])
+            do {
+                _ = try await playback(fake).acquire("r1")
+                return nil
+            } catch {
+                return error as? HitoAPI.Problem
+            }
+        }
+
+        #expect(await failure(.json(429, #"{"error":"Too many requests"}"#)) == .refused(429))
+        #expect(await failure(.json(403, #"{"error":"Forbidden"}"#)) == .refused(403))
+        #expect(await failure(.json(401, #"{"error":"Sign in again"}"#)) == .signedOut)
+        #expect(await failure(.json(423, #"{"error":"Locked"}"#)) == .locked)
+        #expect(await failure(.json(409, #"{"code":"plugin_credentials_required","message":"Connect again"}"#)) == .credentialsRequired)
+    }
+
+    @Test func aBusyPlaybackProviderIsNotMistakenForAnUnavailableSource() async {
+        let fake = FakeServer(routes: [
+            "GET /api/v1/recordings/r1/playback-sources": .json(200, sources),
+            "POST /api/v1/playback/leases": .json(409, #"{"code":"provider_busy","message":"Try again shortly"}"#),
+        ])
+        await #expect(throws: HitoAPI.Problem.providerBusy) {
+            try await playback(fake).acquire("r1")
+        }
+        #expect(fake.requests.filter { $0.line == "POST /api/v1/playback/leases" }.count == 1)
+        #expect(!fake.requests.contains { $0.line == "POST /api/v1/recordings/r1/sources/resolve" })
+    }
+
+    @Test func aBadGatewayLeaseMayFallThroughToAnotherReadySourceButNeverMeansNoSource() async throws {
+        let nextWorks = FakeServer(routes: [
+            "GET /api/v1/recordings/r1/playback-sources": .json(200, sources),
+            "POST /api/v1/playback/leases": .sequence([
+                .json(502, #"{"error":"Provider gateway failed"}"#),
+                .json(200, lease),
+            ]),
+        ])
+        #expect(try await playback(nextWorks).prepare("r1").sourceId == "s2")
+
+        let allFail = FakeServer(routes: [
+            "GET /api/v1/recordings/r1/playback-sources": .json(200, sources),
+            "POST /api/v1/playback/leases": .json(502, #"{"error":"Provider gateway failed"}"#),
+        ])
+        await #expect(throws: HitoAPI.Problem.unexpected(502)) {
+            try await playback(allFail).prepare("r1")
+        }
+        #expect(allFail.requests.filter { $0.line == "POST /api/v1/playback/leases" }.count == 2)
+
+        let fallbackDisabled = FakeServer(routes: [
+            "GET /api/v1/recordings/r1/playback-sources": .json(200, sources),
+            "POST /api/v1/playback/leases": .json(502, #"{"error":"Provider gateway failed"}"#),
+        ])
+        await #expect(throws: HitoAPI.Problem.unexpected(502)) {
+            try await playback(fallbackDisabled).acquire("r1", allowingSourceFallback: false)
+        }
+        #expect(fallbackDisabled.requests.filter { $0.line == "POST /api/v1/playback/leases" }.count == 1)
+    }
+
+    @Test func inconclusivePlaybackSourcesAndResolutionFailuresPropagate() async {
+        let listing = FakeServer(routes: [
+            "GET /api/v1/recordings/r1/playback-sources": .json(503, #"{"error":"Unavailable"}"#),
+        ])
+        await #expect(throws: HitoAPI.Problem.unexpected(503)) {
+            try await playback(listing).acquire("r1")
+        }
+
+        let none = #"[{"id":"s0","recording_id":"r1","provider":"youtube","label":"YouTube","ready":false,"can_prepare":true}]"#
+        let resolution = FakeServer(routes: [
+            "GET /api/v1/recordings/r1/playback-sources": .json(200, none),
+            "POST /api/v1/recordings/r1/sources/resolve": .json(503, #"{"error":"Unavailable"}"#),
+        ])
+        await #expect(throws: HitoAPI.Problem.unexpected(503)) {
+            try await playback(resolution).acquire("r1")
+        }
+    }
+
+    @Test func disabledFallbackStillResolvesWhenNoSourceIsReady() async {
+        let none = #"[{"id":"s0","recording_id":"r1","provider":"youtube","label":"YouTube","ready":false,"can_prepare":true}]"#
+        let fake = FakeServer(routes: [
+            "GET /api/v1/recordings/r1/playback-sources": .json(200, none),
+            "POST /api/v1/recordings/r1/sources/resolve": .json(200, #"{"outcome":"ready","sources":[]}"#),
+        ])
+        await #expect(throws: Playback.Problem.noReadySource) {
+            try await playback(fake).acquire("r1", allowingSourceFallback: false)
+        }
+        #expect(fake.requests.contains { $0.line == "POST /api/v1/recordings/r1/sources/resolve" })
+        #expect(!fake.requests.contains { $0.line == "POST /api/v1/playback/leases" })
+    }
+
+    @Test func aResolutionOutageDoesNotMarkTheUpcomingTrackUnplayable() async {
+        let none = #"[{"id":"s0","recording_id":"r1","provider":"youtube","label":"YouTube","ready":false,"can_prepare":true}]"#
+        let fake = FakeServer(routes: [
+            "GET /api/v1/recordings/r1/playback-sources": .json(200, none),
+            "POST /api/v1/recordings/r1/sources/resolve": .json(503, #"{"error":"Unavailable"}"#),
+        ])
+        var upcoming = Lookahead()
+        do {
+            _ = try await playback(fake).acquire("r1")
+        } catch {
+            #expect(upcoming.missed("r1", Lookahead.Miss(error)) == nil)
+        }
+        #expect(upcoming.target(["r1", "r2"]) == nil)
+        #expect(upcoming.passing(["r1", "r2"], on: .ended) == 0)
+    }
+
+    @Test func renewingAnExistingLeasePropagatesServerOutages() async {
+        let audio = AudioRequest(leaseId: "6f0b7c1e-0000-4000-8000-000000000001", recordingId: "r1", sourceId: "s2", sourceLabel: "YouTube", url: address.url(["api", "v1", "playback", "leases", "6f0b7c1e-0000-4000-8000-000000000001", "audio"]), headers: [:])
+        let fake = FakeServer(routes: [
+            "GET /api/v1/playback/leases/6f0b7c1e-0000-4000-8000-000000000001": .json(503, #"{"error":"Unavailable"}"#),
+        ])
+        await #expect(throws: HitoAPI.Problem.unexpected(503)) {
+            try await playback(fake).renew(audio)
+        }
     }
 
     @Test func theSourcesForATrackAreListedInTheListenersOrder() async throws {
@@ -256,5 +403,40 @@ import Testing
         let audio = AudioRequest(leaseId: "6f0b7c1e-0000-4000-8000-000000000001", recordingId: "r1", sourceId: "s2", sourceLabel: "YouTube", url: address.url(["api", "v1", "playback", "leases", "6f0b7c1e-0000-4000-8000-000000000001", "audio"]), headers: [:])
         let fake = FakeServer(routes: [:], failures: ["http://192.168.1.20:8080": URLError(.cannotConnectToHost)])
         await #expect(throws: HitoAPI.Problem.noAnswer) { try await playback(fake).renew(audio) }
+    }
+
+    @Test func playbackCookieIsBoundToTheServerOriginAndLeasePath() throws {
+        let address = try ServerAddressInput(parsing: "https://music.example:9443").candidates[0]
+        let lease = "6f0b7c1e-0000-4000-8000-000000000001"
+        let url = address.url(["api", "v1", "playback", "leases", lease, "audio"])
+        let audio = AudioRequest(leaseId: lease, recordingId: "r1", sourceId: "s1", sourceLabel: "Service", url: url, headers: ["Authorization": "Bearer session-secret"])
+        let api = HitoAPI(address: address, token: "session-secret")
+
+        let cookie = try #require(audio.sessionCookie(for: url, api: api))
+        #expect(cookie.name == "hito_session")
+        #expect(cookie.value == "session-secret")
+        #expect(cookie.domain == "music.example")
+        #expect(cookie.path == "/api/v1/playback/leases/\(lease)/audio")
+        #expect(cookie.isSecure)
+        #expect(cookie.isSessionOnly)
+        #expect(cookie.portList == [9443])
+
+        let wrongHost = ServerAddress(origin: URL(string: "https://other.example:9443")!)
+        let wrongPort = ServerAddress(origin: URL(string: "https://music.example:9444")!)
+        #expect(audio.sessionCookie(for: wrongHost.url(["api", "v1", "playback", "leases", lease, "audio"]), api: api) == nil)
+        #expect(audio.sessionCookie(for: wrongPort.url(["api", "v1", "playback", "leases", lease, "audio"]), api: api) == nil)
+    }
+
+    @Test func playbackCookieRejectsAUrlOutsideTheExactLeasePathOrWithoutMatchingAuthorization() throws {
+        let address = try ServerAddressInput(parsing: "http://music.example:8080").candidates[0]
+        let lease = "6f0b7c1e-0000-4000-8000-000000000001"
+        let url = address.url(["api", "v1", "playback", "leases", lease, "audio", "other"])
+        let wrongPath = AudioRequest(leaseId: lease, recordingId: "r1", sourceId: "s1", sourceLabel: "Service", url: url, headers: ["Authorization": "Bearer session-secret"])
+        let api = HitoAPI(address: address, token: "session-secret")
+        #expect(wrongPath.sessionCookie(for: url, api: api) == nil)
+
+        let validURL = address.url(["api", "v1", "playback", "leases", lease, "audio"])
+        let wrongAuthorization = AudioRequest(leaseId: lease, recordingId: "r1", sourceId: "s1", sourceLabel: "Service", url: validURL, headers: ["Authorization": "Bearer another-secret"])
+        #expect(wrongAuthorization.sessionCookie(for: validURL, api: api) == nil)
     }
 }

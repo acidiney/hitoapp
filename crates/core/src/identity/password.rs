@@ -85,10 +85,10 @@ impl Identity {
         Ok(SessionsRevoked { revoked })
     }
 
-    pub(super) async fn confirm_password(&self, actor: &Actor, password: String) -> Result<()> {
-        self.verify_current_password(actor, password).await?;
+    pub(super) async fn confirm_password(&self, actor: &Actor, password: String) -> Result<String> {
+        let current_hash = self.verify_current_password(actor, password).await?;
         self.password_attempts.clear(actor.id());
-        Ok(())
+        Ok(current_hash)
     }
 
     async fn verify_current_password(&self, actor: &Actor, password: String) -> Result<String> {

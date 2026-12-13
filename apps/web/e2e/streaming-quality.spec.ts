@@ -50,7 +50,8 @@ test(
     await advancing(page);
 
     const retained = await mediaState(page);
-    await (await playbackSettings(page)).selectOption("saver");
+    await (await playbackSettings(page)).click();
+    await page.getByRole("menuitem", { name: /^Data saver/ }).click();
     expect((await mediaState(page)).source).toBe(retained.source);
     await advancing(page);
 
@@ -130,7 +131,9 @@ test(
     expect(resumed.absolute).toBeGreaterThan(checkpoint - 1.1);
     expect(resumed.absolute).toBeLessThan(checkpoint + 8);
 
-    await expect(await playbackSettings(page)).toHaveValue("saver");
+    await expect(await playbackSettings(page)).toHaveAccessibleName(
+      /^Streaming quality: Data saver/,
+    );
     expect(
       await page.evaluate(() => localStorage.getItem("hito:stream-quality")),
     ).toBe("saver");
@@ -187,7 +190,8 @@ test(
       .toBe(true);
 
     const retained = await mediaState(page);
-    await (await playbackSettings(page)).selectOption("saver");
+    await (await playbackSettings(page)).click();
+    await page.getByRole("menuitem", { name: /^Data saver/ }).click();
     expect((await mediaState(page)).source).toBe(retained.source);
     await advancing(page);
     const secondConverted = convertedResponse(page, "saver");
@@ -310,7 +314,9 @@ test(
       )
       .toBe(true);
 
-    await expect(await playbackSettings(page)).toHaveValue("saver");
+    await expect(await playbackSettings(page)).toHaveAccessibleName(
+      /^Streaming quality: Data saver/,
+    );
     expect(
       await page.evaluate(() => localStorage.getItem("hito:stream-quality")),
     ).toBe("saver");

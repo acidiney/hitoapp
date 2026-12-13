@@ -438,7 +438,7 @@ async fn negotiation(
             &open.tools,
             &entry.actor,
             &grant,
-            &fresh,
+            conversion::SourceInput::new(&fresh, Some(file.profile())),
             open.request,
             &mut cancelled,
         )

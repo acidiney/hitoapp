@@ -79,6 +79,13 @@ import Testing
         #expect(!LyricChoices.automaticEnabled(defaults: defaults, account: "a1"))
         #expect(LyricChoices.automaticEnabled(defaults: defaults, account: "a2"))
     }
+
+    @Test func accountDeletionRemovesTheLocalLyricsPreference() {
+        let defaults = UserDefaults(suiteName: "lyrics-delete-\(UUID().uuidString)")!
+        LyricChoices.setAutomatic(false, defaults: defaults, account: "a1")
+        LyricChoices.clearAccountPreferences(defaults: defaults, account: "a1")
+        #expect(LyricChoices.automaticEnabled(defaults: defaults, account: "a1"))
+    }
     @Test func yourChoiceComesFirstThenAutomaticLyrics() async throws {
         let ready = #"{"status":"ready_v2","document":{"lyrics":{"id":"l","rendition_id":"x","content":{"kind":"plain","lines":["Mine"]}}}}"#
         let chosen = FakeServer(routes: [

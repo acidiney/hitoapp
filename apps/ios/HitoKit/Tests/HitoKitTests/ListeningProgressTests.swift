@@ -49,4 +49,42 @@ import Testing
         #expect(checkpoint.settle(12) == nil)
         #expect(checkpoint.settle(13) == 13)
     }
+
+    @Test func finishingSavesShortTracksAndIgnoresLateCallbacksUntilRestart() {
+        var checkpoint = ProgressCheckpoint()
+        #expect(checkpoint.finish(at: 8.4) == 8.4)
+        #expect(checkpoint.finish(at: 8.4) == nil)
+        #expect(checkpoint.observe(8.1) == nil)
+        #expect(checkpoint.settle(8.1) == nil)
+        #expect(checkpoint.isFinished)
+        checkpoint.presentedNewItem()
+        #expect(checkpoint.observe(10) == 10)
+    }
+
+    @Test func aFinishedCheckpointStaysClosedUntilANewItemIsPresented() {
+        var checkpoint = ProgressCheckpoint()
+        #expect(checkpoint.finish(at: 90) == 90)
+        #expect(checkpoint.observe(15) == nil)
+        #expect(checkpoint.isFinished)
+    }
+
+    @Test func loadingANewTrackDetachesThePreviousProgressUntilPresentation() {
+        var checkpoint = ProgressCheckpoint()
+        #expect(checkpoint.observe(80) == 80)
+        checkpoint.waitingForNewItem()
+        #expect(!checkpoint.isFinished)
+        #expect(checkpoint.settle(30) == nil)
+        checkpoint.presentedNewItem()
+        #expect(checkpoint.settle(30) == 30)
+    }
+
+    @Test func loadingANewTrackRetiresThePreviousFinishedState() {
+        var checkpoint = ProgressCheckpoint()
+        #expect(checkpoint.finish(at: 90) == 90)
+        checkpoint.waitingForNewItem()
+        #expect(!checkpoint.isFinished)
+        #expect(checkpoint.observe(12) == nil)
+        checkpoint.presentedNewItem()
+        #expect(checkpoint.observe(12) == 12)
+    }
 }

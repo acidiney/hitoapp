@@ -73,7 +73,9 @@ pub async fn browser_security(
             .contains(&path)
         {
             Some(&security.pin_attempts)
-        } else if request.method() == "POST" && path == "/api/v1/account/password" {
+        } else if (request.method() == "POST" && path == "/api/v1/account/password")
+            || (request.method() == "DELETE" && path == "/api/v1/account")
+        {
             Some(&security.password_attempts)
         } else {
             None

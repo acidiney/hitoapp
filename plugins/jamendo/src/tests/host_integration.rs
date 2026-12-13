@@ -276,11 +276,14 @@ async fn cancelling_an_active_request_joins_core_holders_before_removing_storage
     let observed = host::Observation::default();
     let hold = std::sync::Arc::new(host::RequestHold::new());
     let request_hold = hold.clone();
+    let setup_ready = std::sync::Arc::new(tokio::sync::Semaphore::new(0));
+    let workflow_ready = setup_ready.clone();
     let mut workflow = Box::pin(host::observed_host(
         async move |owned| {
             let (token, _, _) =
                 adopt(&owned.client, owned.server(), owned.plugin.base.as_str()).await;
             owned.hold_requests(request_hold).await;
+            workflow_ready.add_permits(1);
             let _ = owned
                 .client
                 .get(owned.server().base.join("api/v1/me").unwrap())
@@ -293,9 +296,16 @@ async fn cancelling_an_active_request_joins_core_holders_before_removing_storage
         observed.clone(),
     ));
     tokio::select! {
-        permit = hold.entered.acquire() => permit.unwrap_or_else(|_| panic!("owned request control failed")).forget(),
+        permit = hito_core::test_support::hang_guard::hang_guard("owned active request setup", setup_ready.acquire()) => {
+            permit.unwrap_or_else(|_| panic!("owned request setup control failed")).forget();
+        }
         _ = &mut workflow => panic!("owned request finished before its cancellation boundary"),
-        _ = tokio::time::sleep(Duration::from_secs(5)) => panic!("owned request did not reach its cancellation boundary"),
+    }
+    tokio::select! {
+        permit = tokio::time::timeout(Duration::from_secs(5), hold.entered.acquire()) => {
+            permit.unwrap_or_else(|_| panic!("owned request missed its active boundary")).unwrap_or_else(|_| panic!("owned request control failed")).forget();
+        }
+        _ = &mut workflow => panic!("owned request finished before its cancellation boundary"),
     }
     assert!(
         hold.active.load(std::sync::atomic::Ordering::SeqCst) == 1,

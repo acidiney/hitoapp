@@ -95,6 +95,8 @@ public struct ServerConnection: Sendable {
     static func load(_ request: URLRequest, with session: URLSession, staying address: ServerAddress) async throws -> (Data, HTTPURLResponse) {
         var request = request
         request.setValue(agent, forHTTPHeaderField: "User-Agent")
+        request.httpShouldHandleCookies = false
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         do {
             let (data, response) = try await session.data(for: request, delegate: SameServer(address: address))
             guard let http = response as? HTTPURLResponse else { throw Problem.notHito }

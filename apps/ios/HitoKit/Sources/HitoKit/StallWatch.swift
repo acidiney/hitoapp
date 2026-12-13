@@ -18,6 +18,10 @@ public struct StallWatch: Sendable {
         case unreachable
     }
 
+    public static func pausedItem(readyToPlay: Bool, handoffPending: Bool) -> Engine {
+        readyToPlay && !handoffPending ? .stopped : .waiting
+    }
+
     public static let deadline: Duration = .seconds(15)
     public static let serverWait: Duration = .seconds(120)
 

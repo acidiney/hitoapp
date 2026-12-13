@@ -1,6 +1,22 @@
 use super::range::{Selection, decimal};
 use crate::{Error, recording::Descriptor};
 use axum::http::{HeaderMap, Response, StatusCode};
+use url::Url;
+
+pub(super) fn relocation(
+    response: &Response<super::transport::Body>,
+    descriptor: &Descriptor,
+) -> Option<Url> {
+    if response.status() != StatusCode::FOUND {
+        return None;
+    }
+    let mut locations = response.headers().get_all("location").iter();
+    let location = locations.next()?.to_str().ok()?;
+    if locations.next().is_some() {
+        return None;
+    }
+    descriptor.relocated(location).ok()
+}
 
 pub(super) fn verify(
     response: &Response<super::transport::Body>,
@@ -8,6 +24,17 @@ pub(super) fn verify(
     selected: Option<Selection>,
 ) -> Result<u64, Error> {
     if !response.status().is_success() {
+        let status = response.status();
+        tracing::info!(
+            event = "youtube_upstream_rejected",
+            status = status.as_u16(),
+            status_class = match status.as_u16() / 100 {
+                3 => "redirect",
+                4 => "client_error",
+                5 => "server_error",
+                _ => "other",
+            }
+        );
         return Err(Error::UpstreamRejected);
     }
     let headers = response.headers();

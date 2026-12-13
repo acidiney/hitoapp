@@ -71,14 +71,17 @@ impl Catalog {
         Ok(resolved)
     }
 
-    pub(crate) fn forget(&self, source: &str) {
+    pub(crate) fn forget_if_current(&self, source: &str, descriptor: &Descriptor) {
         let Ok(identity) = identity::Identity::parse(source) else {
             return;
         };
         self.records
             .lock()
             .unwrap_or_else(|error| error.into_inner())
-            .retain(|cached| cached.recording.id != identity.owner());
+            .retain(|cached| {
+                cached.recording.id != identity.owner()
+                    || !cached.source.same_representation(descriptor)
+            });
     }
 
     pub(crate) async fn source(&self, id: &str) -> Result<Descriptor, Error> {
@@ -133,4 +136,65 @@ pub(crate) fn resolve(bytes: &[u8], owner: &str) -> Result<Resolved, Error> {
         source,
         musical,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn rejecting_an_old_descriptor_keeps_a_newer_cached_representation() {
+        let expires = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            + 600;
+        let url = |host: &str| {
+            format!(
+                "https://{host}.googlevideo.com/videoplayback?expire={expires}&lmt=1730000000000000&itag=140"
+            )
+        };
+        let stale = Descriptor::new("HitoTone001", "140", 4096, &url("r1"))
+            .ok()
+            .unwrap();
+        let current = Descriptor::new("HitoTone001", "140", 4096, &url("r2"))
+            .ok()
+            .unwrap();
+        assert_eq!(stale.id, current.id);
+        assert!(!stale.same_representation(&current));
+
+        let catalog = Catalog::new(Arc::new(Extractor::new("unused".into())));
+        catalog
+            .records
+            .lock()
+            .unwrap()
+            .push_back(Arc::new(Resolved {
+                recording: ProviderRecording {
+                    id: "HitoTone001".into(),
+                    title: "Owned test recording".into(),
+                    artist: "Hito test artist".into(),
+                    duration_ms: Some(12_000),
+                    release: None,
+                    disc_number: None,
+                    track_number: None,
+                    revision: None,
+                    attribution: None,
+                    isrc: None,
+                    artist_urls: Vec::new(),
+                    artists: Vec::new(),
+                },
+                source: current.clone(),
+                musical: Err(Error::Unavailable),
+            }));
+
+        catalog.forget_if_current(&stale.id, &stale);
+        let records = catalog.records.lock().unwrap();
+        assert_eq!(records.len(), 1);
+        assert!(records[0].source.same_representation(&current));
+        drop(records);
+
+        catalog.forget_if_current(&current.id, &current);
+        assert!(catalog.records.lock().unwrap().is_empty());
+    }
 }

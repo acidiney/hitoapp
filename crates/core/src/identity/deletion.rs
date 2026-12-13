@@ -1,10 +1,26 @@
-use super::{AccountDeletion, Actor, DeleteAccount, Identity, account_data};
+use super::{AccountDeletion, Actor, DeleteAccount, DeleteOwnAccount, Identity, account_data};
 use crate::artist_catalog::erasure;
 use crate::{Error, Result};
 use std::time::Instant;
 use uuid::Uuid;
 
 impl Identity {
+    #[tracing::instrument(level = "info", skip_all, err(Debug), fields(operation = "account_self_delete", request_id = %Uuid::new_v4()))]
+    pub async fn delete_own_account(
+        &self,
+        actor: &Actor,
+        request: DeleteOwnAccount,
+    ) -> Result<AccountDeletion> {
+        actor.require_unlocked()?;
+        actor.require_session()?;
+        actor.check_session(&self.store).await?;
+        let current_hash = self
+            .confirm_password(actor, request.current_password)
+            .await?;
+        self.erase_account(actor, actor.id(), &request.username, Some(&current_hash))
+            .await
+    }
+
     #[tracing::instrument(level = "info", skip_all, err(Debug), fields(operation = "account_delete", request_id = %Uuid::new_v4()))]
     pub async fn delete_account(
         &self,
@@ -13,23 +29,43 @@ impl Identity {
         request: DeleteAccount,
     ) -> Result<AccountDeletion> {
         actor.require_admin()?;
-        let started = Instant::now();
-        let mut tx = self.store.pool.begin_with("BEGIN IMMEDIATE").await?;
-        actor.check_session_on(&mut tx).await?;
-        let target: Option<(String, bool)> =
-            sqlx::query_as("SELECT username, admin FROM users WHERE id = ?")
-                .bind(account)
-                .fetch_optional(&mut *tx)
-                .await?;
-        let (username, admin) = target.ok_or(Error::NotFound)?;
         if account == actor.id() {
             return Err(Error::Conflict(
                 "Sign in as another administrator to delete this account".into(),
             ));
         }
-        if username.trim() != request.username.trim() {
+        self.erase_account(actor, account, &request.username, None)
+            .await
+    }
+
+    async fn erase_account(
+        &self,
+        actor: &Actor,
+        account: &str,
+        expected_username: &str,
+        expected_password_hash: Option<&str>,
+    ) -> Result<AccountDeletion> {
+        let started = Instant::now();
+        let mut tx = self.store.pool.begin_with("BEGIN IMMEDIATE").await?;
+        actor.check_session_on(&mut tx).await?;
+        let target: Option<(String, bool, String)> =
+            sqlx::query_as("SELECT username, admin, password_hash FROM users WHERE id = ?")
+                .bind(account)
+                .fetch_optional(&mut *tx)
+                .await?;
+        let (username, admin, password_hash) = match target {
+            Some(target) => target,
+            None if expected_password_hash.is_some() => return Err(Error::Unauthorized),
+            None => return Err(Error::NotFound),
+        };
+        if username.trim() != expected_username.trim() {
             return Err(Error::Conflict(
                 "This account changed. Reload Settings.".into(),
+            ));
+        }
+        if expected_password_hash.is_some_and(|expected| expected != password_hash.as_str()) {
+            return Err(Error::Conflict(
+                "Your password was just changed elsewhere. Sign in again.".into(),
             ));
         }
         if admin {

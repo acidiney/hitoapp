@@ -1,5 +1,7 @@
 #![cfg(target_os = "linux")]
 
+#[path = "../../../crates/core/src/test_support/hang_guard.rs"]
+mod hang_guard;
 #[path = "support/sqlite_clock.rs"]
 mod sqlite_clock;
 
@@ -28,7 +30,12 @@ async fn durable_rolling_reporter_limit_preserves_replay_conflicts_peers_and_exa
         admin_token: ADMIN.to_owned(),
         limits: Limits::default(),
     };
-    let service = bounded(Service::open(config())).await.unwrap();
+    let service = hang_guard::hang_guard(
+        "outcome-limit service fixture must open",
+        Service::open(config()),
+    )
+    .await
+    .unwrap();
     let app = router(service.clone());
     let reporter = provision(&app).await;
     let peer = provision(&app).await;
@@ -79,11 +86,16 @@ async fn durable_rolling_reporter_limit_preserves_replay_conflicts_peers_and_exa
         clock.reads() >= 302,
         "SQLite did not use the controlled clock for actual rows"
     );
-    bounded(service.close()).await;
+    bounded("outcome-limit service shutdown", service.close()).await;
     drop(app);
     drop(service);
 
-    let reopened = bounded(Service::open(config())).await.unwrap();
+    let reopened = hang_guard::hang_guard(
+        "reopened outcome-limit service fixture must open",
+        Service::open(config()),
+    )
+    .await
+    .unwrap();
     let app = router(reopened.clone());
     assert_limited(submit(&app, &reporter, blocked.clone()).await);
     let replay = submit(&app, &reporter, first).await;
@@ -131,7 +143,7 @@ async fn durable_rolling_reporter_limit_preserves_replay_conflicts_peers_and_exa
     assert_eq!(replay.status, StatusCode::OK);
     assert_eq!(replay.body, receipt);
     assert_eq!(rank(&app).await, [1, 1, 1]);
-    bounded(reopened.close()).await;
+    bounded("reopened outcome-limit service shutdown", reopened.close()).await;
 }
 
 fn claim(submission: Uuid, recording: &str) -> Value {
@@ -199,6 +211,7 @@ async fn post(app: &Router, path: &str, token: Option<&str>, body: Value) -> Rep
         request = request.header("authorization", format!("Bearer {token}"));
     }
     let response = bounded(
+        "outcome-limit HTTP request",
         app.clone()
             .oneshot(request.body(Body::from(body.to_string())).unwrap()),
     )
@@ -216,9 +229,12 @@ async fn post(app: &Router, path: &str, token: Option<&str>, body: Value) -> Rep
         .headers()
         .get("retry-after")
         .map(|value| value.to_str().unwrap().to_owned());
-    let bytes = bounded(to_bytes(response.into_body(), 16_384))
-        .await
-        .unwrap();
+    let bytes = bounded(
+        "outcome-limit response body",
+        to_bytes(response.into_body(), 16_384),
+    )
+    .await
+    .unwrap();
     Reply {
         status,
         body: serde_json::from_slice(&bytes).unwrap(),
@@ -226,8 +242,8 @@ async fn post(app: &Router, path: &str, token: Option<&str>, body: Value) -> Rep
     }
 }
 
-async fn bounded<T>(operation: impl Future<Output = T>) -> T {
+async fn bounded<T>(phase: &'static str, operation: impl Future<Output = T>) -> T {
     tokio::time::timeout(Duration::from_secs(10), operation)
         .await
-        .expect("Outcome limit workflow exceeded its deadline")
+        .unwrap_or_else(|_| panic!("{phase} exceeded its deadline"))
 }

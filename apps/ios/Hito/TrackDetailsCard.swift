@@ -42,9 +42,9 @@ struct TrackDetailsCard: View {
     }
 
     private func load() async {
-        guard let api = model.api else { return }
+        guard let sync = model.accountSync else { return }
         do {
-            details = try await TrackMetadata(api: api, device: Player.device).load(track.id)
+            details = try await TrackMetadata(api: sync.api, device: sync.device).load(track.id)
             problem = nil
         } catch {
             problem = "Track details couldn't load. Pull to try again."
@@ -52,9 +52,9 @@ struct TrackDetailsCard: View {
     }
 
     private func save(_ field: TrackMetadata.Field, _ personal: String?) async -> String? {
-        guard let api = model.api else { return nil }
+        guard let sync = model.accountSync else { return nil }
         do {
-            try await TrackMetadata(api: api, device: Player.device).save(track.id, field: field, personal: personal)
+            try await TrackMetadata(api: sync.api, device: sync.device).save(track.id, field: field, personal: personal)
             await load()
             return nil
         } catch {

@@ -74,6 +74,12 @@ import Testing
         #expect(Lookahead.Miss(Playback.Problem.noReadySource) == .noSource(retryable: false))
         #expect(Lookahead.Miss(HitoAPI.Problem.noAnswer) == .inconclusive)
         #expect(Lookahead.Miss(HitoAPI.Problem.refused(500)) == .inconclusive)
+        #expect(Lookahead.Miss(HitoAPI.Problem.unexpected(503)) == .inconclusive)
+        #expect(Lookahead.Miss(HitoAPI.Problem.refused(429)) == .inconclusive)
+        #expect(Lookahead.Miss(HitoAPI.Problem.signedOut) == .inconclusive)
+        #expect(Lookahead.Miss(HitoAPI.Problem.locked) == .inconclusive)
+        #expect(Lookahead.Miss(HitoAPI.Problem.certificate) == .inconclusive)
+        #expect(Lookahead.Miss(HitoAPI.Problem.credentialsRequired) == .inconclusive)
     }
 
     @Test func theNoticeNamesWhatWasPassed() {

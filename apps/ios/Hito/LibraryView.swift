@@ -215,9 +215,9 @@ struct LibraryView: View {
 
     private func create() async {
         let name = newName.trimmingCharacters(in: .whitespaces)
-        guard let api = model.api, !name.isEmpty else { return }
+        guard let sync = model.accountSync, !name.isEmpty else { return }
         do {
-            let id = try await Playlists(api: api).create(named: name, device: Player.device)
+            let id = try await Playlists(api: sync.api).create(named: name, device: sync.device)
             await loadPlaylists()
             opened = playlists?.first { $0.id == id } ?? Playlist(id: id, name: name, kind: .local)
         } catch {
@@ -233,10 +233,10 @@ struct LibraryView: View {
     }
 
     private func add(_ chosen: Set<String>, to playlist: Playlist) async {
-        guard let api = model.api else { return }
+        guard let sync = model.accountSync else { return }
         let ordered = tracks.items.map(\.id).filter { chosen.contains($0) }
         do {
-            try await Playlists(api: api).insert(ordered, into: playlist.id, device: Player.device, from: Int(Date().timeIntervalSince1970 * 1000))
+            try await Playlists(api: sync.api).insert(ordered, into: playlist.id, device: sync.device, from: Int(Date().timeIntervalSince1970 * 1000))
             notice = "Added \(ordered.count) to \(playlist.name)"
             selected = nil
         } catch {
@@ -422,7 +422,7 @@ struct HistorySection: View {
     }
 
     private func play(_ entries: [ListeningHistory.Entry], at index: Int, from entry: ListeningHistory.Entry) {
-        model.player?.play(entries.map(\.track), at: index, from: "Listening history", startingAt: Double(entry.positionMs) / 1000)
+        model.player?.play(entries.map(\.track), at: index, from: "Listening history", startingAt: entry.resumePosition)
     }
 
     private func load() async {
@@ -757,7 +757,7 @@ struct AlbumView: View {
         case .play: model.player?.play(playable, at: 0, from: album.title)
         case .playNext: tracks.forEach { model.player?.playNext($0) }
         case .chooseArtist: choosingArtist = true
-        case .retryArtwork: ArtworkRetries.shared.retry(album.artworkPath)
+        case .retryArtwork: model.artworkRetries.retry(album.artworkPath)
         default: break
         }
     }

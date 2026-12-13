@@ -151,6 +151,17 @@ import Testing
         #expect(pace.take(at: at(10)) == Announcement(current: "b", upcoming: []))
     }
 
+    @Test func aStopRequestedDuringAnAnnouncementIsSentAfterItFinishes() {
+        var pace = AnnouncementPace()
+        pace.want(Announcement(current: "a", upcoming: ["b"]), at: at(0))
+        #expect(pace.take(at: at(settle)) == Announcement(current: "a", upcoming: ["b"]))
+        #expect(pace.flush(.stopped, at: at(settle + 0.1)) == nil)
+        #expect(pace.finished(.delivered, at: at(settle + 0.2)) == .stopped)
+        #expect(pace.take(at: at(settle + 0.2)) == nil)
+        #expect(pace.finished(.delivered, at: at(settle + 0.3)) == nil)
+        #expect(pace.due == nil)
+    }
+
     @Test func aLimitedAnnouncementWaitsForTheServersRetryAfter() {
         var pace = AnnouncementPace()
         pace.want(Announcement(current: "a", upcoming: ["b"]), at: at(0))
@@ -259,6 +270,8 @@ import Testing
         #expect(first.hasPrefix("ios-"))
         #expect((1...64).contains(first.count))
         #expect(first.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-_.:".contains($0)) })
+        UpcomingTracks.clearClientTag(defaults: defaults, account: "http://server|u1")
+        #expect(UpcomingTracks.clientTag(defaults: defaults, account: "http://server|u1") != first)
     }
 }
 

@@ -173,6 +173,40 @@ public enum PasswordChange {
 }
 
 extension Profile {
+    public enum DeleteAccountProblem: Error, Equatable {
+        case conflict
+        case wrongPassword
+        case tooManyTries
+        case locked
+        case unsupported
+    }
+
+    struct DeleteAccount: Encodable {
+        let username: String
+        let currentPassword: String
+
+        enum CodingKeys: String, CodingKey {
+            case username
+            case currentPassword = "current_password"
+        }
+    }
+
+    public func deleteAccount(username: String, currentPassword: String) async throws {
+        do {
+            try await api.deleteNoContent(["api", "v1", "account"], body: DeleteAccount(username: username, currentPassword: currentPassword))
+        } catch HitoAPI.Problem.locked {
+            throw DeleteAccountProblem.locked
+        } catch HitoAPI.Problem.refused(409) {
+            throw DeleteAccountProblem.conflict
+        } catch HitoAPI.Problem.refused(422) {
+            throw DeleteAccountProblem.wrongPassword
+        } catch HitoAPI.Problem.refused(429) {
+            throw DeleteAccountProblem.tooManyTries
+        } catch HitoAPI.Problem.refused(404), HitoAPI.Problem.refused(405) {
+            throw DeleteAccountProblem.unsupported
+        }
+    }
+
     struct ChangePassword: Encodable {
         let currentPassword: String
         let newPassword: String

@@ -3,39 +3,69 @@ import SwiftUI
 import UIKit
 
 actor ArtworkCache {
-    static let shared = ArtworkCache()
-
     private let memory = NSCache<NSURL, UIImage>()
     private var missing: Set<URL> = []
     private var pending: [URL: Task<UIImage?, Never>] = [:]
+    private let session: URLSession
+    private var retired = false
+
+    init() {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        session = URLSession(configuration: configuration, delegate: ArtworkRedirectPolicy(), delegateQueue: nil)
+    }
 
     func image(_ request: URLRequest) async -> UIImage? {
-        guard let url = request.url else { return nil }
+        guard !retired, let url = request.url else { return nil }
+        var request = request
+        request.httpShouldHandleCookies = false
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         if let image = memory.object(forKey: url as NSURL) { return image }
         if missing.contains(url) { return nil }
-        if let running = pending[url] { return await running.value }
+        if let running = pending[url] {
+            let image = await running.value
+            return retired ? nil : image
+        }
         let task = Task<UIImage?, Never> {
-            guard let (data, response) = try? await URLSession.shared.data(for: request),
+            guard let (data, response) = try? await session.data(for: request),
                   (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
             return UIImage(data: data)
         }
         pending[url] = task
         let image = await task.value
         pending[url] = nil
+        guard !retired else { return nil }
         if let image { memory.setObject(image, forKey: url as NSURL) } else { missing.insert(url) }
         return image
     }
 
+    func retire() {
+        guard !retired else { return }
+        retired = true
+        pending.values.forEach { $0.cancel() }
+        pending.removeAll()
+        missing.removeAll()
+        memory.removeAllObjects()
+        session.invalidateAndCancel()
+    }
+
     func forget(_ request: URLRequest) {
-        guard let url = request.url else { return }
+        guard !retired, let url = request.url else { return }
         missing.remove(url)
+    }
+}
+
+private final class ArtworkRedirectPolicy: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
     }
 }
 
 @MainActor
 @Observable
 final class ArtworkRetries {
-    static let shared = ArtworkRetries()
     static let limit = 4
 
     private(set) var unavailable: Set<ArtworkRetrieval.Subject> = []
@@ -113,13 +143,22 @@ struct Cover: View {
             .clipShape(shape)
             .contentShape(shape)
             .accessibilityHidden(true)
-            .task(id: Retrieval(path: path, revision: subject.map { ArtworkRetries.shared.revisions[$0] ?? 0 } ?? 0)) {
+            .task(id: Retrieval(path: path, revision: subject.map { model.artworkRetries.revisions[$0] ?? 0 } ?? 0, session: model.artworkSessionID)) {
+                image = nil
                 guard let api = model.api else { return }
                 let request = api.request(path)
-                image = await ArtworkCache.shared.image(request)
-                guard image == nil, let subject, await ArtworkRetries.shared.fetched(subject, api: api) else { return }
-                await ArtworkCache.shared.forget(request)
-                image = await ArtworkCache.shared.image(request)
+                let cache = model.artworkCache
+                let retries = model.artworkRetries
+                let cached = await cache.image(request)
+                guard !Task.isCancelled, cache === model.artworkCache else { return }
+                image = cached
+                guard !Task.isCancelled, image == nil, let subject,
+                      await retries.fetched(subject, api: api),
+                      !Task.isCancelled, cache === model.artworkCache else { return }
+                await cache.forget(request)
+                let fetched = await cache.image(request)
+                guard !Task.isCancelled, cache === model.artworkCache else { return }
+                image = fetched
             }
     }
 
@@ -130,6 +169,7 @@ struct Cover: View {
     private struct Retrieval: Equatable {
         let path: [String]
         let revision: Int
+        let session: UUID
     }
 }
 
@@ -156,13 +196,22 @@ struct AccountPicture: View {
         .frame(width: size, height: size)
         .clipShape(Circle())
         .accessibilityHidden(true)
-        .task(id: version) {
+        .task(id: Retrieval(account: id, version: version, session: model.artworkSessionID)) {
+            image = nil
             guard let version, let api = model.api else {
-                image = nil
                 return
             }
-            image = await ArtworkCache.shared.image(api.request(Profile.photoPath(account: id), query: [URLQueryItem(name: "v", value: version)]))
+            let cache = model.artworkCache
+            let loaded = await cache.image(api.request(Profile.photoPath(account: id), query: [URLQueryItem(name: "v", value: version)]))
+            guard !Task.isCancelled, cache === model.artworkCache else { return }
+            image = loaded
         }
+    }
+
+    private struct Retrieval: Equatable {
+        let account: String
+        let version: String?
+        let session: UUID
     }
 }
 

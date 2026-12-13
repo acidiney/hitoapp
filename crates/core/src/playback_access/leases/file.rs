@@ -6,6 +6,7 @@ use std::{fs::File, sync::Arc, time::SystemTime};
 pub(super) struct RetainedFile {
     file: File,
     stamp: Stamp,
+    profile: super::super::conversion::ProfileCache,
     pub length: u64,
     pub content_type: &'static str,
 }
@@ -59,6 +60,7 @@ impl RetainedFile {
         Ok(Self {
             file: audio.file,
             stamp,
+            profile: super::super::conversion::ProfileCache::default(),
             length: audio.length,
             content_type: audio.content_type,
         })
@@ -79,6 +81,10 @@ impl RetainedFile {
             return Err(changed());
         }
         Ok(())
+    }
+
+    pub fn profile(&self) -> &super::super::conversion::ProfileCache {
+        &self.profile
     }
 
     pub async fn read(

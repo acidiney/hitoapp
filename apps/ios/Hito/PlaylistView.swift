@@ -180,7 +180,7 @@ struct PlaylistView: View {
         case .play: model.player?.play(ready, at: 0, from: playlist.name)
         case .playNext: ready.forEach { model.player?.playNext($0) }
         case .edit: startEditing()
-        case .retryArtwork: ArtworkRetries.shared.retry(playlist.artworkPath)
+        case .retryArtwork: model.artworkRetries.retry(playlist.artworkPath)
         case .delete: confirmingDelete = true
         default: break
         }
@@ -251,13 +251,13 @@ struct PlaylistView: View {
     }
 
     private func save(_ current: PlaylistDraft) async {
-        guard let api = model.api else { return }
+        guard let sync = model.accountSync else { return }
         let changes = current.changes
         guard !changes.isEmpty else { draft = nil; return }
         saving = true
         defer { saving = false }
         do {
-            try await Playlists(api: api).apply(changes, to: playlist.id, device: Player.device)
+            try await Playlists(api: sync.api).apply(changes, to: playlist.id, device: sync.device)
             draft = nil
             editProblem = nil
             await load()
@@ -272,9 +272,9 @@ struct PlaylistView: View {
     }
 
     private func remove(_ entry: String) async {
-        guard let api = model.api else { return }
+        guard let sync = model.accountSync else { return }
         do {
-            try await Playlists(api: api).apply([.remove(entry)], to: playlist.id, device: Player.device)
+            try await Playlists(api: sync.api).apply([.remove(entry)], to: playlist.id, device: sync.device)
             await load()
         } catch {
             editProblem = "The track wasn't removed. Try again."
@@ -289,9 +289,9 @@ struct PlaylistView: View {
     }
 
     private func deletePlaylist() async {
-        guard let api = model.api else { return }
+        guard let sync = model.accountSync else { return }
         do {
-            try await Playlists(api: api).delete(playlist.id, device: Player.device)
+            try await Playlists(api: sync.api).delete(playlist.id, device: sync.device)
             dismiss()
         } catch {
             editProblem = "The playlist wasn't deleted. Try again."

@@ -30,6 +30,10 @@ public enum StreamingQuality: String, CaseIterable, Sendable {
     public static func setPreferred(_ quality: StreamingQuality, defaults: UserDefaults = .standard, account: String) {
         defaults.set(quality.rawValue, forKey: key(account))
     }
+
+    public static func clearPreferred(defaults: UserDefaults = .standard, account: String) {
+        defaults.removeObject(forKey: key(account))
+    }
 }
 
 public struct StreamChoice: Equatable, Sendable {
@@ -62,6 +66,8 @@ extension Playback {
         let fallback = StreamChoice(url: request.url, quality: .original, startOffset: 0, fallback: StreamChoice.originalOnly)
         switch response.statusCode {
         case 200: break
+        case 429: throw HitoAPI.Problem.refused(429)
+        case 503, 504: throw HitoAPI.Problem.unexpected(response.statusCode)
         case 403, 404: throw HitoAPI.Problem.refused(response.statusCode)
         default: return fallback
         }

@@ -83,6 +83,56 @@ fn quality(head: bool) -> QualityRequest {
     }
 }
 
+fn counted_probe(directory: &Path, fail_next: Option<&Path>) -> (PathBuf, PathBuf) {
+    let calls = directory.join("ffprobe-calls");
+    let failure = fail_next.map_or_else(String::new, |path| {
+        format!(
+            "if [ -e {fail_next} ]; then rm {fail_next}; exit 1; fi\n",
+            fail_next = media_tool::quote(path),
+        )
+    });
+    let tool = media_tool::script(
+        directory,
+        "ffprobe",
+        &format!(
+            "printf 'probe\\n' >> {calls}\n{failure}exec /usr/bin/ffprobe \"$@\"",
+            calls = media_tool::quote(&calls),
+        ),
+    );
+    (tool, calls)
+}
+
+async fn counted_case(fail_next: bool) -> (Case, PathBuf, Option<PathBuf>) {
+    let mut installed = None;
+    let f = Case::configured(|directory, config| {
+        let fail = fail_next.then(|| directory.join("ffprobe-fail-next"));
+        let (tool, calls) = counted_probe(directory, fail.as_deref());
+        config.media_tools.ffprobe = tool;
+        installed = Some((calls, fail));
+    })
+    .await;
+    let (calls, fail) = installed.unwrap();
+    (f, calls, fail)
+}
+
+async fn assert_audio_stream(audio: &mut crate::ConvertedAudio) {
+    assert_eq!(audio.content_type, "audio/aac");
+    let mut body = audio.body.take().expect("GET conversion body");
+    let bytes = body.chunk().await.unwrap().expect("converted audio bytes");
+    assert!(bytes.len() >= 2);
+    assert_eq!(
+        bytes[0], 0xff,
+        "AAC ADTS stream must begin with a sync word"
+    );
+    assert_eq!(bytes[1] & 0xf0, 0xf0);
+}
+
+fn probe_count(path: &Path) -> usize {
+    std::fs::read_to_string(path)
+        .map(|calls| calls.lines().count())
+        .unwrap_or_default()
+}
+
 async fn gated_case() -> (Case, ToolGate) {
     gated_tool("ffprobe").await
 }
@@ -382,4 +432,133 @@ async fn a_replaced_original_with_identical_bytes_is_not_converted() {
         "a different file at the retained path must not be converted"
     );
     assert!(reopened.is_err());
+}
+
+#[tokio::test]
+async fn a_successful_head_reuses_its_lease_profile_for_get_but_not_another_lease() {
+    let (f, calls, _) =
+        hang_guard("the counted lease fixture must start", counted_case(false)).await;
+    let first = f
+        .services
+        .playback
+        .begin_lease(&f.actor, f.request())
+        .await
+        .unwrap();
+    let baseline = probe_count(&calls);
+
+    let head = f
+        .services
+        .playback
+        .open_lease_quality_audio(&f.actor, first.id, quality(true))
+        .await
+        .unwrap();
+    assert!(matches!(head, QualityAudio::Converted(_)));
+    assert_eq!(probe_count(&calls) - baseline, 1);
+
+    let QualityAudio::Converted(mut audio) = f
+        .services
+        .playback
+        .open_lease_quality_audio(&f.actor, first.id, quality(false))
+        .await
+        .unwrap()
+    else {
+        panic!("a lossless original converts")
+    };
+    assert_audio_stream(&mut audio).await;
+    assert_eq!(probe_count(&calls) - baseline, 1);
+
+    let second = f
+        .services
+        .playback
+        .begin_lease(&f.actor, f.request())
+        .await
+        .unwrap();
+    let second_head = f
+        .services
+        .playback
+        .open_lease_quality_audio(&f.actor, second.id, quality(true))
+        .await
+        .unwrap();
+    let total_probes = probe_count(&calls) - baseline;
+    f.close().await;
+    assert!(matches!(second_head, QualityAudio::Converted(_)));
+    assert_eq!(total_probes, 2);
+}
+
+#[tokio::test]
+async fn a_cached_profile_does_not_allow_get_after_its_retained_file_changes() {
+    let (f, calls, _) =
+        hang_guard("the counted lease fixture must start", counted_case(false)).await;
+    let lease = f
+        .services
+        .playback
+        .begin_lease(&f.actor, f.request())
+        .await
+        .unwrap();
+    let baseline = probe_count(&calls);
+    let head = f
+        .services
+        .playback
+        .open_lease_quality_audio(&f.actor, lease.id, quality(true))
+        .await
+        .unwrap();
+    assert!(matches!(head, QualityAudio::Converted(_)));
+    assert_eq!(probe_count(&calls) - baseline, 1);
+
+    {
+        use std::os::unix::fs::FileExt;
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .open(f.path())
+            .unwrap();
+        file.write_at(&[0x55; 64], 200).unwrap();
+    }
+    let get = f
+        .services
+        .playback
+        .open_lease_quality_audio(&f.actor, lease.id, quality(false))
+        .await;
+    let total_probes = probe_count(&calls) - baseline;
+    f.close().await;
+    assert!(
+        get.is_err(),
+        "a cached profile must not bypass file validation"
+    );
+    assert_eq!(total_probes, 1);
+}
+
+#[tokio::test]
+async fn a_failed_probe_does_not_poison_a_later_request_on_the_same_lease() {
+    let (f, calls, fail_next) =
+        hang_guard("the failing-probe fixture must start", counted_case(true)).await;
+    let first = f
+        .services
+        .playback
+        .begin_lease(&f.actor, f.request())
+        .await
+        .unwrap();
+    let baseline = probe_count(&calls);
+    std::fs::write(fail_next.as_ref().unwrap(), b"").unwrap();
+    let first_head = f
+        .services
+        .playback
+        .open_lease_quality_audio(&f.actor, first.id, quality(true))
+        .await
+        .unwrap();
+    assert!(matches!(first_head, QualityAudio::Original { .. }));
+    assert_eq!(probe_count(&calls) - baseline, 1);
+
+    let get = f
+        .services
+        .playback
+        .open_lease_quality_audio(&f.actor, first.id, quality(false))
+        .await
+        .unwrap();
+    let QualityAudio::Converted(mut audio) = get else {
+        panic!("a transient probe failure must not be cached")
+    };
+    assert_audio_stream(&mut audio).await;
+    let total_probes = probe_count(&calls) - baseline;
+    f.close().await;
+    assert_eq!(total_probes, 2);
 }

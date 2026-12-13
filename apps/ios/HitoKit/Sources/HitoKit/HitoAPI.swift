@@ -9,8 +9,10 @@ public struct HitoAPI: Sendable {
         case refused(Int)
         case unexpected(Int)
         case credentialsRequired
+        case providerBusy
 
         public static let credentialsMessage = "This music service connection needs its credentials updated."
+        public static let providerBusyMessage = "The music service is busy. Press play to try again."
     }
 
     public let address: ServerAddress
@@ -63,6 +65,17 @@ public struct HitoAPI: Sendable {
 
     func delete<Body: Encodable, Value: Decodable>(_ path: [String], body: Body, as type: Value.Type) async throws -> Value {
         try await change("DELETE", path, body: body, as: type)
+    }
+
+    func deleteNoContent<Body: Encodable>(_ path: [String], body: Body) async throws {
+        var request = request(path)
+        request.httpMethod = "DELETE"
+        request.setValue("1", forHTTPHeaderField: "x-hito-request")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.httpBody = try JSONEncoder().encode(body)
+        let (_, response) = try await exchange(request, as: Nothing.self)
+        guard response.statusCode == 204 else { throw Problem.unexpected(response.statusCode) }
     }
 
     func upload<Value: Decodable>(_ path: [String], bytes: Data, as type: Value.Type) async throws -> Value {
@@ -165,6 +178,8 @@ public struct HitoAPI: Sendable {
         case 423: throw Problem.locked
         case 400..<500 where (try? JSONDecoder().decode(Coded.self, from: data))?.code == "plugin_credentials_required":
             throw Problem.credentialsRequired
+        case 400..<500 where (try? JSONDecoder().decode(Coded.self, from: data))?.code == "provider_busy":
+            throw Problem.providerBusy
         case 400..<500 where explained:
             throw Refusal(status: response.statusCode, reason: try? JSONDecoder().decode(Reason.self, from: data).error)
         case 400..<500: throw Problem.refused(response.statusCode)

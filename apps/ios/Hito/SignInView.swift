@@ -66,6 +66,7 @@ struct SignInView: View {
         }
         problem = nil
         unreachable = false
+        focus = nil
         working = true
         Task {
             defer { working = false }
@@ -78,15 +79,20 @@ struct SignInView: View {
                 focus = .password
             } catch let AccountSession.Problem.tooManyAttempts(message) {
                 problem = message
+                focus = .password
             } catch let AccountSession.Problem.refused(message) {
                 problem = message
+                focus = .password
             } catch is ServerStore.SessionNotKept {
                 problem = "This phone couldn't keep you signed in. Try again."
+                focus = .password
             } catch AccountSession.Problem.certificate {
                 problem = "The certificate for \(address.host) can't be checked, so Hito won't send your password there."
+                focus = .password
             } catch {
                 unreachable = true
                 problem = "Can't reach \(address.origin.absoluteString). Check that Hito is running and that this device is on the same network."
+                focus = .password
             }
         }
     }

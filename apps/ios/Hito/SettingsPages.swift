@@ -26,6 +26,7 @@ struct ProfileView: View {
     @State private var passwordNote: String?
     @State private var photo: PhotosPickerItem?
     @State private var photoBusy = false
+    @State private var deletingAccount = false
 
     var user: User? {
         if case let .signedIn(_, user) = model.step { return user }
@@ -108,6 +109,18 @@ struct ProfileView: View {
                         .buttonStyle(.plain)
                     }
                 }
+                if user != nil {
+                    SettingsGroup(title: "Delete account") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Delete your account and its private data from this server. This cannot be undone.")
+                                .font(Theme.small).foregroundStyle(Theme.quiet)
+                            Button { deletingAccount = true } label: {
+                                Text("Delete my account").font(Theme.bodyMedium).foregroundStyle(Theme.danger).frame(minHeight: 44)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
                 if let devicesNote { Text(devicesNote).font(Theme.small).foregroundStyle(Theme.soft) }
                 if let problem { Text(problem).font(Theme.small).foregroundStyle(Theme.alert) }
                 Button { confirmingSignOut = true } label: {
@@ -138,6 +151,45 @@ struct ProfileView: View {
                 } catch {
                     model.handle(error)
                     return "Your password didn't change. Try again."
+                }
+            }
+        }
+        .sheet(isPresented: $deletingAccount) {
+            if let user {
+                DeleteMyAccountSheet(user: user) { username, password in
+                    guard let api = model.api else { return "Sign in again before deleting your account." }
+                    guard let context = model.accountDeletionContext() else { return "Sign in again before deleting your account." }
+                    guard context.address == api.address, context.userID == user.id else { return "Sign in again before deleting your account." }
+                    do {
+                        try await Profile(api: api).deleteAccount(username: username, currentPassword: password)
+                        model.deleteCompleted(context)
+                        return nil
+                    } catch Profile.DeleteAccountProblem.conflict {
+                        guard model.isCurrent(context) else { return "Your session changed. Sign in again." }
+                        let message = "The account changed. Check the username and current password, then try again."
+                        return user.admin ? "\(message) If this is the server's only administrator, another administrator must already exist." : message
+                    } catch Profile.DeleteAccountProblem.wrongPassword {
+                        guard model.isCurrent(context) else { return "Your session changed. Sign in again." }
+                        return "The current password isn't right."
+                    } catch Profile.DeleteAccountProblem.tooManyTries {
+                        guard model.isCurrent(context) else { return "Your session changed. Sign in again." }
+                        return "Too many tries. Wait a few minutes, then try again."
+                    } catch Profile.DeleteAccountProblem.locked {
+                        guard model.isCurrent(context) else { return "Your session changed. Sign in again." }
+                        model.handle(HitoAPI.Problem.locked)
+                        return "This account is locked. Unlock it, then try again."
+                    } catch Profile.DeleteAccountProblem.unsupported {
+                        guard model.isCurrent(context) else { return "Your session changed. Sign in again." }
+                        return "This server version doesn't support deleting your account here. Ask the server operator for help."
+                    } catch HitoAPI.Problem.noAnswer {
+                        guard model.isCurrent(context) else { return "Your session changed. Sign in again." }
+                        model.handle(HitoAPI.Problem.noAnswer)
+                        return "Couldn't confirm deletion. Sign in again to check."
+                    } catch {
+                        guard model.isCurrent(context) else { return "Your session changed. Sign in again." }
+                        model.handle(error)
+                        return "Couldn't confirm deletion. Sign in again to check."
+                    }
                 }
             }
         }
@@ -230,6 +282,82 @@ struct ProfileView: View {
             devices = []
             model.handle(error)
         }
+    }
+}
+
+struct DeleteMyAccountSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let user: User
+    let delete: (String, String) async -> String?
+    @State private var typedUsername = ""
+    @State private var password = ""
+    @State private var problem: String?
+    @State private var working = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Delete your account?").font(Theme.playing).accessibilityAddTraits(.isHeader)
+                Text("Your account, personal library in Hito, playlists, likes, listening history, connections and credentials are deleted from this server. Music files in your folders are left untouched. The server operator's backups may keep data until they expire. This cannot be undone.")
+                    .font(Theme.small).foregroundStyle(Theme.soft)
+                if user.admin {
+                    Text("The server's only administrator can't be deleted. Another administrator must already exist.")
+                        .font(Theme.small).foregroundStyle(Theme.quiet)
+                }
+                Text("Enter your password and type \(user.username) to confirm.").font(Theme.small).foregroundStyle(Theme.quiet)
+                SecureField("Current password", text: $password)
+                    .textContentType(nil)
+                    .accessibilityLabel("Current password")
+                    .padding(.horizontal, 16).frame(minHeight: 48).background(Capsule().fill(Theme.ground))
+                    .disabled(working)
+                TextField("Username", text: $typedUsername)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .textContentType(nil)
+                    .accessibilityLabel("Type \(user.username) to confirm")
+                    .padding(.horizontal, 16).frame(minHeight: 48).background(Capsule().fill(Theme.ground))
+                    .disabled(working)
+                if let problem { Text(problem).font(Theme.small).foregroundStyle(Theme.alert) }
+                Button {
+                    guard !working else { return }
+                    working = true
+                    let confirmation = typedUsername
+                    let currentPassword = password
+                    Task {
+                        let result = await delete(confirmation, currentPassword)
+                        if result == nil {
+                            password = ""
+                            typedUsername = ""
+                        }
+                        problem = result
+                        working = false
+                        if problem == nil { dismiss() }
+                    }
+                } label: {
+                    Text(working ? "Deleting…" : "Delete my account")
+                        .font(Theme.bodyStrong).foregroundStyle(Theme.danger)
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .overlay(Capsule().strokeBorder(Color(hex: 0x5a3a32)))
+                }
+                .buttonStyle(.plain)
+                .disabled(working || password.isEmpty || typedUsername != user.username)
+                Button("Cancel", role: .cancel) {
+                    typedUsername = ""
+                    password = ""
+                    dismiss()
+                }
+                .font(Theme.bodyMedium)
+                .foregroundStyle(Theme.soft)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .disabled(working)
+                Spacer(minLength: 0)
+            }
+            .padding(20).foregroundStyle(Theme.text)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .presentationDetents([.large])
+        .presentationBackground(Theme.field)
+        .interactiveDismissDisabled(working)
+        .disabled(working)
     }
 }
 
@@ -403,8 +531,25 @@ struct AboutView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 SettingsGroup(title: "This app") {
-                    SettingRow(title: "Version", detail: version, divided: true) { EmptyView() }
-                    SettingRow(title: "Updates", detail: "Hito doesn't check for updates yet. Install a newer build to update.", divided: false) { EmptyView() }
+                    SettingRow(title: "Version", detail: version, divided: false) { EmptyView() }
+                    if let supportURL = URL(string: "https://github.com/acidiney/hitoapp/blob/e44c052dcab8151041dd302c91b93232fc917001/docs/guide/ios-support.md") {
+                        SwiftUI.Link(destination: supportURL) {
+                            HStack(spacing: 12) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Hito support").font(Theme.bodyMedium).foregroundStyle(Theme.text)
+                                    Text("Connection, account, playback and privacy help. Report non-sensitive issues.")
+                                        .font(Theme.small).foregroundStyle(Theme.quiet)
+                                }
+                                Spacer(minLength: 8)
+                                Icon("chevron-right", size: 16).foregroundStyle(Theme.quiet)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Hito support")
+                        .accessibilityHint("Open connection, account, playback and privacy help")
+                    }
                 }
                 if case let .signedIn(address, _) = model.step {
                     SettingsGroup(title: "Server") {

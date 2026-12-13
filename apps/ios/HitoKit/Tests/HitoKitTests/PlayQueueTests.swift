@@ -107,6 +107,31 @@ import Testing
         #expect(queue.following?.id == "c")
     }
 
+    @Test func theProductionFollowingTrackChangesWhenAQueueEditInvalidatesTheStagedTarget() throws {
+        var queue = PlayQueue()
+        queue.start(tracks, at: 0, from: "Fixture Album")
+        let current = try #require(queue.current?.id)
+        let staged = try #require(queue.following)
+        #expect(staged.id == "b")
+        queue.playNext(track("x"))
+        #expect(queue.current?.id == current)
+        #expect(queue.following?.id == "x")
+        #expect(queue.following != staged)
+
+        queue.clearUpcoming()
+        #expect(queue.current?.id == current)
+        #expect(queue.following == nil)
+    }
+
+    @Test func advancingAtEndPromotesTheProductionFollowingTrackExactlyOnce() throws {
+        var queue = PlayQueue()
+        queue.start(tracks, at: 0, from: "Fixture Album")
+        let staged = try #require(queue.following)
+        #expect(queue.advance() == staged)
+        #expect(queue.current == staged)
+        #expect(queue.advance()?.id == "c")
+    }
+
     @Test func upcomingTracksAreInTheOrderTheQueueAdvancesThrough() {
         var queue = PlayQueue()
         queue.start(tracks, at: 1, from: "Fixture Album")
@@ -138,6 +163,94 @@ import Testing
         #expect(queue.queued.isEmpty)
         #expect(queue.advance()?.id == "b")
         #expect(queue.jump(to: "missing") == nil)
+    }
+
+    @Test func failureWalkFromTheLastTrackChecksEarlierTracksOnceAndPreservesRepeatList() {
+        var queue = PlayQueue()
+        queue.start(tracks, at: 3, from: "Fixture Album")
+        queue.repeatMode = .list
+        var failures = PlayQueue.FailureWalk()
+
+        #expect(failures.advanceAfterFailure(in: &queue)?.id == "a")
+        #expect(failures.advanceAfterFailure(in: &queue)?.id == "b")
+        #expect(failures.advanceAfterFailure(in: &queue)?.id == "c")
+        #expect(failures.advanceAfterFailure(in: &queue) == nil)
+        #expect(queue.current?.id == "c")
+        #expect(queue.repeatMode == .list)
+    }
+
+    @Test func failureWalkDoesNotWrapWhenRepeatIsOff() {
+        var queue = PlayQueue()
+        queue.start(tracks, at: 3, from: "Fixture Album")
+        var failures = PlayQueue.FailureWalk()
+
+        #expect(failures.advanceAfterFailure(in: &queue) == nil)
+        #expect(queue.current?.id == "d")
+        #expect(queue.repeatMode == .off)
+    }
+
+    @Test func failureWalkStopsImmediatelyWhenRepeatingOneTrack() {
+        var queue = PlayQueue()
+        queue.start(tracks, at: 2, from: "Fixture Album")
+        queue.repeatMode = .track
+        var failures = PlayQueue.FailureWalk()
+
+        #expect(failures.advanceAfterFailure(in: &queue) == nil)
+        #expect(queue.current?.id == "c")
+        #expect(queue.advance()?.id == "c")
+    }
+
+    @Test func failureWalkCountsDuplicateEntriesBeforeAPlayableTrack() {
+        var queue = PlayQueue()
+        queue.start([track("a"), track("b"), track("b"), track("c")], at: 1, from: "Fixture Album")
+        var failures = PlayQueue.FailureWalk()
+
+        #expect(failures.advanceAfterFailure(in: &queue)?.id == "b")
+        #expect(failures.advanceAfterFailure(in: &queue)?.id == "c")
+        #expect(failures.advanceAfterFailure(in: &queue) == nil)
+    }
+
+    @Test func failureWalkIncludesQueuedTracksWhenTheCurrentTrackWasPoppedFromTheQueue() {
+        var queue = PlayQueue()
+        queue.start(tracks, at: 0, from: "Fixture Album")
+        queue.repeatMode = .list
+        queue.playNext(track("x"))
+        queue.playNext(track("y"))
+        #expect(queue.advance()?.id == "x")
+        var failures = PlayQueue.FailureWalk()
+
+        #expect(failures.advanceAfterFailure(in: &queue)?.id == "y")
+        #expect(failures.advanceAfterFailure(in: &queue)?.id == "b")
+        #expect(failures.advanceAfterFailure(in: &queue)?.id == "c")
+        #expect(failures.advanceAfterFailure(in: &queue)?.id == "d")
+        #expect(failures.advanceAfterFailure(in: &queue)?.id == "a")
+        #expect(failures.advanceAfterFailure(in: &queue) == nil)
+    }
+
+    @Test func resettingAFailureWalkAllowsAnotherFullAttemptAfterManualRetryOrProgress() {
+        var queue = PlayQueue()
+        queue.start(tracks, at: 0, from: "Fixture Album")
+        queue.repeatMode = .list
+        var failures = PlayQueue.FailureWalk()
+
+        #expect(failures.advanceAfterFailure(in: &queue)?.id == "b")
+        failures.reset()
+        #expect(failures.advanceAfterFailure(in: &queue)?.id == "c")
+        #expect(failures.advanceAfterFailure(in: &queue)?.id == "d")
+        #expect(failures.advanceAfterFailure(in: &queue)?.id == "a")
+        #expect(failures.advanceAfterFailure(in: &queue) == nil)
+    }
+
+    @Test func aQueueEditRefreshesTheBoundedFailureWalk() {
+        var queue = PlayQueue()
+        queue.start([track("a"), track("b")], at: 0, from: "Fixture Album")
+        var failures = PlayQueue.FailureWalk()
+
+        #expect(failures.advanceAfterFailure(in: &queue)?.id == "b")
+        #expect(failures.advanceAfterFailure(in: &queue) == nil)
+        queue.playNext(track("c"))
+        failures.reset()
+        #expect(failures.advanceAfterFailure(in: &queue)?.id == "c")
     }
 }
 

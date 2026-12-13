@@ -6,11 +6,31 @@ use crate::{Actor, AudioRequest, Error, MediaTools, OpenedAudio, PlaybackSource,
 pub(crate) use limits::{ConversionLimits, ConversionSlot};
 pub use process::ConversionStream;
 pub(crate) use process::cancelled;
-use std::time::{Duration, Instant};
+use std::{
+    sync::OnceLock,
+    time::{Duration, Instant},
+};
 use tokio::sync::watch;
 
 const CONTENT_TYPE: &str = "audio/aac";
 pub const MAX_CONVERSION_START: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+#[derive(Default)]
+pub(super) struct ProfileCache(OnceLock<profile::SourceProfile>);
+
+pub(super) struct SourceInput<'a> {
+    file: &'a crate::AudioFile,
+    profile_cache: Option<&'a ProfileCache>,
+}
+
+impl<'a> SourceInput<'a> {
+    pub(super) fn new(file: &'a crate::AudioFile, profile_cache: Option<&'a ProfileCache>) -> Self {
+        Self {
+            file,
+            profile_cache,
+        }
+    }
+}
 
 #[derive(
     Debug,
@@ -114,7 +134,7 @@ pub(super) async fn negotiate(
     tools: &MediaTools,
     actor: &Actor,
     grant: &PlaybackSource,
-    file: &crate::AudioFile,
+    source: SourceInput<'_>,
     request: QualityRequest,
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<Negotiated> {
@@ -136,18 +156,28 @@ pub(super) async fn negotiate(
         );
         Ok(Negotiated::Unchanged(reason))
     };
-    let (profile, slot) = match profile::probe(tools, file, grant.clone(), slot, cancel).await {
-        Ok(profile) => profile,
-        Err(error) => {
-            tracing::warn!(
-                event = "audio_conversion_failed",
-                stage = "probe",
-                error_kind = error.code(),
-                "Audio could not be inspected for conversion"
-            );
-            return unchanged("conversion-failed");
-        }
-    };
+    let (profile, slot) =
+        if let Some(profile) = source.profile_cache.and_then(|cache| cache.0.get()) {
+            (profile.clone(), slot)
+        } else {
+            match profile::probe(tools, source.file, grant.clone(), slot, cancel).await {
+                Ok((profile, slot)) => {
+                    if let Some(cache) = source.profile_cache {
+                        let _ = cache.0.set(profile.clone());
+                    }
+                    (profile, slot)
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        event = "audio_conversion_failed",
+                        stage = "probe",
+                        error_kind = error.code(),
+                        "Audio could not be inspected for conversion"
+                    );
+                    return unchanged("conversion-failed");
+                }
+            }
+        };
     grant.check().await?;
     if let Some(reason) = profile.passthrough_reason(target) {
         drop(slot);
@@ -156,7 +186,7 @@ pub(super) async fn negotiate(
     if request.original.head {
         return Ok(Negotiated::Converted(None));
     }
-    match process::start(tools, file, request, grant.clone(), slot, cancel).await {
+    match process::start(tools, source.file, request, grant.clone(), slot, cancel).await {
         Ok(stream) => {
             tracing::debug!(
                 event = "audio_conversion_started",
@@ -207,7 +237,7 @@ pub(super) async fn convert(
             &tools,
             &actor,
             &grant,
-            &file,
+            SourceInput::new(&file, None),
             request,
             &mut cancelled,
         )

@@ -26,6 +26,7 @@ enum SettingsPage: Hashable {
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var search = ""
+    @State private var showingPrivacyPolicy = false
 
     private var sections: [(page: SettingsPage, title: String, detail: String)] {
         let admin: Bool = if case let .signedIn(_, user) = model.step { user.admin } else { false }
@@ -35,7 +36,7 @@ struct SettingsView: View {
             (.music, "Music", admin ? "Folders and libraries" : "Libraries you can listen to"),
             (.playback, "Playback", "Source order, streaming quality"),
         ] + (admin ? [(.accounts, "Accounts", "People on this server")] : []) + [
-            (.about, "About", "Version and updates"),
+            (.about, "About", "Version, support and help"),
         ]
     }
 
@@ -57,11 +58,22 @@ struct SettingsView: View {
                     account(user)
                     rows.padding(.top, -8)
                 }
+                Button { showingPrivacyPolicy = true } label: {
+                    HStack {
+                        Text("Privacy policy").font(Theme.bodyMedium)
+                        Spacer()
+                        Icon("chevron-right", size: 16).foregroundStyle(Theme.quiet)
+                    }
+                    .frame(minHeight: 52)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
         }
         .scrollIndicators(.hidden)
+        .sheet(isPresented: $showingPrivacyPolicy) { PrivacyPolicyView() }
     }
 
     private func account(_ user: User) -> some View {
@@ -191,9 +203,16 @@ struct PrivacyView: View {
                                 await save { self.settings?.artistLookup = try await $0.saveLookup(.artistLookup, on).artistLookup }
                             }
                         }
-                        SettingRow(title: "Fetch album covers", detail: "Uses only a MusicBrainz identifier.") {
+                        SettingRow(title: "Fetch album covers", detail: "Uses only a MusicBrainz identifier.", divided: settings.automaticServiceSearch != nil) {
                             Switch(on: settings.artwork, label: "Fetch album covers") { on in
                                 await save { self.settings?.artwork = try await $0.saveLookup(.artwork, on).artwork }
+                            }
+                        }
+                        if let automaticServiceSearch = settings.automaticServiceSearch {
+                            SettingRow(title: "Search connected services", detail: "Sends search text and album track details to connected plugins.") {
+                                Switch(on: automaticServiceSearch, label: "Search connected services") { on in
+                                    await save { self.settings?.automaticServiceSearch = try await $0.saveLookup(.serviceSearch, on).automaticServiceSearch }
+                                }
                             }
                         }
                     }
@@ -327,6 +346,7 @@ struct OutlineButton: View {
 }
 
 struct Switch: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let on: Bool
     let label: String
     let change: (Bool) async -> Void
@@ -334,8 +354,9 @@ struct Switch: View {
 
     var body: some View {
         Button {
+            guard !saving else { return }
+            saving = true
             Task {
-                saving = true
                 await change(!on)
                 saving = false
             }
@@ -347,7 +368,7 @@ struct Switch: View {
             .frame(width: 44, height: 26)
             .frame(minHeight: 44)
             .opacity(saving ? 0.6 : 1)
-            .animation(.snappy(duration: 0.18), value: on)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: on)
         }
         .buttonStyle(.plain)
         .disabled(saving)

@@ -120,8 +120,9 @@ pub use error::{ACCOUNT_PROVIDER_BUSY, Error, PluginInstallationStamp, Result};
 pub use hito_plugin_sdk::CreditRole;
 pub use identity::{
     AccountDeletion, AccountSummary, Actor, AuthSession, AvatarImage, ChangePassword, Credentials,
-    DeleteAccount, Identity, Library, LockStatus, MAX_AVATAR_UPLOAD_BYTES, RemovePin,
-    SESSION_SECONDS, SessionInfo, SessionsRevoked, SetPin, Unlock, UpdateDisplayName, User,
+    DeleteAccount, DeleteOwnAccount, Identity, Library, LockStatus, MAX_AVATAR_UPLOAD_BYTES,
+    RemovePin, SESSION_SECONDS, SessionInfo, SessionsRevoked, SetPin, Unlock, UpdateDisplayName,
+    User,
 };
 #[cfg(feature = "test-support")]
 pub use library_storage::WatchCounters;

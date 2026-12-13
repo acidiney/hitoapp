@@ -44,6 +44,7 @@ public struct AnnouncementPace: Sendable {
     private var earliest: Instant?
     private var blocked: Instant?
     private var unsupported = false
+    private var stopAfterFlight = false
 
     public init() {}
 
@@ -67,15 +68,22 @@ public struct AnnouncementPace: Sendable {
 
     public mutating func flush(_ last: Announcement, at now: Instant) -> Announcement? {
         want(last, at: now)
-        guard !unsupported, sending == nil, wanted != announced else { return nil }
+        guard !unsupported else { return nil }
+        guard sending == nil else {
+            stopAfterFlight = last == .stopped
+            return nil
+        }
+        guard wanted != announced else { return nil }
         if let blocked, now < blocked { return nil }
+        stopAfterFlight = false
         sending = wanted
         earliest = now + Self.spacing
         return wanted
     }
 
-    public mutating func finished(_ outcome: Outcome, at now: Instant) {
-        guard let sent = sending else { return }
+    @discardableResult
+    public mutating func finished(_ outcome: Outcome, at now: Instant) -> Announcement? {
+        guard let sent = sending else { return nil }
         sending = nil
         switch outcome {
         case .delivered, .rejected:
@@ -87,6 +95,17 @@ public struct AnnouncementPace: Sendable {
         case .failed:
             blocked = now + Self.failureWait
         }
+        guard stopAfterFlight else { return nil }
+        if unsupported {
+            stopAfterFlight = false
+            return nil
+        }
+        if let blocked, now < blocked { return nil }
+        stopAfterFlight = false
+        guard wanted == .stopped, announced != .stopped else { return nil }
+        sending = .stopped
+        earliest = now + Self.spacing
+        return .stopped
     }
 }
 
@@ -118,6 +137,10 @@ public struct UpcomingTracks: Sendable {
     }
 
     static func tagKey(_ account: String) -> String { "app.hito.upcoming-client.\(account)" }
+
+    public static func clearClientTag(defaults: UserDefaults = .standard, account: String) {
+        defaults.removeObject(forKey: tagKey(account))
+    }
 
     public static func clientTag(defaults: UserDefaults = .standard, account: String) -> String {
         if let saved = defaults.string(forKey: tagKey(account)) { return saved }
