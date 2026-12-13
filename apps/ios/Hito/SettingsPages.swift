@@ -532,7 +532,7 @@ struct AboutView: View {
             VStack(alignment: .leading, spacing: 28) {
                 SettingsGroup(title: "This app") {
                     SettingRow(title: "Version", detail: version, divided: false) { EmptyView() }
-                    if let supportURL = URL(string: "https://github.com/acidiney/hitoapp/blob/36c5f81f4ee0360b0a09f8e6f4793ee558d6cbdb/docs/guide/ios-support.md") {
+                    if let supportURL = URL(string: "https://github.com/acidiney/hitoapp/blob/e44c052dcab8151041dd302c91b93232fc917001/docs/guide/ios-support.md") {
                         SwiftUI.Link(destination: supportURL) {
                             HStack(spacing: 12) {
                                 VStack(alignment: .leading, spacing: 2) {
