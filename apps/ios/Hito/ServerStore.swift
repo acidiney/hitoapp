@@ -5,6 +5,7 @@ import Security
 struct RecentServer: Codable, Equatable, Identifiable {
     let address: ServerAddress
     var username: String?
+    var userID: String?
     var displayName: String?
     var admin: Bool?
     var used: Date
@@ -33,6 +34,7 @@ struct ServerStore {
             RecentServer(
                 address: address,
                 username: user?.username ?? previous?.username,
+                userID: user?.id ?? previous?.userID,
                 displayName: user.map { $0.displayName } ?? previous?.displayName,
                 admin: user?.admin ?? previous?.admin,
                 used: .now
@@ -45,9 +47,18 @@ struct ServerStore {
     func forgetAccount(on address: ServerAddress) {
         save(recent.map { server in
             guard server.address == address else { return server }
-            return RecentServer(address: server.address, username: nil, displayName: nil, admin: nil, used: server.used)
+            return RecentServer(address: server.address, username: nil, userID: nil, displayName: nil, admin: nil, used: server.used)
         })
         forgetToken(for: address)
+    }
+
+    func forgetDeletedAccount(on address: ServerAddress, userID: String, username: String, token: String) {
+        save(recent.map { server in
+            guard server.address == address,
+                  server.userID == userID || (server.userID == nil && server.username == username) else { return server }
+            return RecentServer(address: server.address, username: nil, userID: nil, displayName: nil, admin: nil, used: server.used)
+        })
+        if self.token(for: address) == token { forgetToken(for: address) }
     }
 
     func forget(_ address: ServerAddress) {

@@ -6,10 +6,13 @@ import OSLog
 @MainActor
 @Observable
 final class AppModel {
-    struct AccountDeletionContext: Equatable {
+    struct AccountDeletionContext {
         fileprivate let generation: Int
         let address: ServerAddress
         let userID: String
+        fileprivate let username: String
+        fileprivate let token: String
+        fileprivate let player: Player
     }
 
     enum Step: Equatable {
@@ -196,10 +199,7 @@ final class AppModel {
             let account = "\(address.origin.absoluteString)|\(user.id)"
             guard api?.address != address || player?.account != account, let token = store.token(for: address) else { return }
             player?.stop()
-            artworkCache = ArtworkCache()
-            artworkRetries = ArtworkRetries()
-            artworkSessionID = UUID()
-            artworkSessionID = UUID()
+            resetArtworkSession()
             let api = HitoAPI(address: address, token: token)
             self.api = api
             let player = Player(api: api, account: account, artworkCache: artworkCache)
@@ -213,15 +213,12 @@ final class AppModel {
             player?.stop()
             player = nil
             api = nil
-            artworkCache = ArtworkCache()
-            artworkRetries = ArtworkRetries()
-            artworkSessionID = UUID()
+            resetArtworkSession()
         default:
             player?.stop()
             player = nil
             api = nil
-            artworkCache = ArtworkCache()
-            artworkRetries = ArtworkRetries()
+            resetArtworkSession()
         }
     }
 
@@ -266,8 +263,10 @@ final class AppModel {
     }
 
     func accountDeletionContext() -> AccountDeletionContext? {
-        guard case let .signedIn(address, user) = step else { return nil }
-        return AccountDeletionContext(generation: generation, address: address, userID: user.id)
+        guard case let .signedIn(address, user) = step,
+              let token = store.token(for: address),
+              let player else { return nil }
+        return AccountDeletionContext(generation: generation, address: address, userID: user.id, username: user.username, token: token, player: player)
     }
 
     func isCurrent(_ context: AccountDeletionContext) -> Bool {
@@ -277,16 +276,21 @@ final class AppModel {
     }
 
     func deleteCompleted(_ context: AccountDeletionContext) {
+        context.player.clearAccountData()
+        store.forgetDeletedAccount(on: context.address, userID: context.userID, username: context.username, token: context.token)
+        recent = store.recent
         guard isCurrent(context) else { return }
         let address = context.address
-        player?.clearAccountData()
-        store.forgetAccount(on: address)
-        recent = store.recent
+        _ = begin()
+        step = .signIn(address, reason: "Your account was deleted.")
+    }
+
+    private func resetArtworkSession() {
+        let retired = artworkCache
         artworkCache = ArtworkCache()
         artworkRetries = ArtworkRetries()
         artworkSessionID = UUID()
-        _ = begin()
-        step = .signIn(address, reason: "Your account was deleted.")
+        Task { await retired.retire() }
     }
 
     func checkLock() async {
