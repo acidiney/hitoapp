@@ -1,10 +1,10 @@
-use crate::{Error, Result, store::MIGRATOR};
+use crate::{Credentials, Error, Result, identity::recover_administrator_on, store::MIGRATOR};
 use sqlx::{
     Connection, SqliteConnection,
     sqlite::{SqliteConnectOptions, SqliteLockingMode},
 };
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 use tracing::{Instrument, instrument::WithSubscriber};
@@ -30,9 +30,93 @@ pub async fn migrate_existing(
     .map_err(|_| Error::Internal("Database maintenance owner failed".into()))?
 }
 
-async fn migrate_owned(database: PathBuf, expected_version: i64) -> Result<MigrationOutcome> {
+#[tracing::instrument(level = "info", skip_all, err(Debug), fields(maintenance_id = %uuid::Uuid::new_v4()))]
+pub async fn recover_existing_administrator(
+    database: PathBuf,
+    expected_version: i64,
+    credentials: Credentials,
+) -> Result<()> {
+    tokio::spawn(
+        recover_existing_owned(database, expected_version, credentials)
+            .instrument(tracing::Span::current())
+            .with_current_subscriber(),
+    )
+    .await
+    .map_err(|_| Error::Internal("Database maintenance owner failed".into()))?
+}
+
+async fn recover_existing_owned(
+    database: PathBuf,
+    expected_version: i64,
+    credentials: Credentials,
+) -> Result<()> {
     let started = Instant::now();
-    let metadata = tokio::fs::symlink_metadata(&database)
+    let mut connection = open_existing_exclusive(&database).await?;
+    let result = recover_on(&mut connection, expected_version, credentials).await;
+    let closed = connection.close().await;
+    tracing::info!(
+        outcome = if result.is_ok() && closed.is_ok() {
+            "complete"
+        } else {
+            "failed"
+        },
+        close_complete = closed.is_ok(),
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        "Administrator recovery maintenance connection finished"
+    );
+    result?;
+    closed?;
+    Ok(())
+}
+
+async fn recover_on(
+    connection: &mut SqliteConnection,
+    expected_version: i64,
+    credentials: Credentials,
+) -> Result<()> {
+    let recognizable: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM sqlite_schema WHERE type='table'
+        AND name IN ('_sqlx_migrations','users','libraries','recordings','sync_events','installation_state')",
+    )
+    .fetch_one(&mut *connection)
+    .await?;
+    if recognizable != 6 {
+        return Err(Error::Invalid(
+            "Use an existing Hito database with the current schema".into(),
+        ));
+    }
+    let applied: Vec<(i64, Vec<u8>, i64)> =
+        sqlx::query_as("SELECT version, checksum, success FROM _sqlx_migrations ORDER BY version")
+            .fetch_all(&mut *connection)
+            .await?;
+    let current_version = MIGRATOR.iter().last().map(|migration| migration.version);
+    if current_version != Some(expected_version) {
+        return Err(Error::Conflict(
+            "The expected version is not the current Hito schema version".into(),
+        ));
+    }
+    let expected: Vec<_> = MIGRATOR
+        .iter()
+        .map(|migration| (migration.version, migration.checksum.as_ref()))
+        .collect();
+    if applied.len() != expected.len()
+        || applied.iter().zip(expected).any(
+            |((version, checksum, success), (expected_version, expected_checksum))| {
+                *version != expected_version
+                    || checksum.as_slice() != expected_checksum
+                    || *success != 1
+            },
+        )
+    {
+        return Err(Error::Conflict(
+            "The database migration history does not match the expected Hito schema version".into(),
+        ));
+    }
+    recover_administrator_on(connection, credentials).await
+}
+
+async fn open_existing_exclusive(database: &Path) -> Result<SqliteConnection> {
+    let metadata = tokio::fs::symlink_metadata(database)
         .await
         .map_err(|_| Error::NotFound)?;
     if !metadata.is_file() {
@@ -43,7 +127,7 @@ async fn migrate_owned(database: PathBuf, expected_version: i64) -> Result<Migra
     let database = tokio::fs::canonicalize(database)
         .await
         .map_err(|_| Error::NotFound)?;
-    let mut connection = SqliteConnection::connect_with(
+    Ok(SqliteConnection::connect_with(
         &SqliteConnectOptions::new()
             .filename(database)
             .create_if_missing(false)
@@ -51,7 +135,12 @@ async fn migrate_owned(database: PathBuf, expected_version: i64) -> Result<Migra
             .locking_mode(SqliteLockingMode::Exclusive)
             .busy_timeout(Duration::from_secs(2)),
     )
-    .await?;
+    .await?)
+}
+
+async fn migrate_owned(database: PathBuf, expected_version: i64) -> Result<MigrationOutcome> {
+    let started = Instant::now();
+    let mut connection = open_existing_exclusive(&database).await?;
     let result = migrate_on(&mut connection, expected_version).await;
     let closed = connection.close().await;
     tracing::info!(
