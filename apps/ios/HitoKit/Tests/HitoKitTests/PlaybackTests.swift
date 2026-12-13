@@ -116,6 +116,32 @@ import Testing
         }
     }
 
+    @Test func disabledFallbackStopsAfterTheFirstRefusedReadySource() async {
+        let fake = FakeServer(routes: [
+            "GET /api/v1/recordings/r1/playback-sources": .json(200, sources),
+            "POST /api/v1/playback/leases": .json(404, #"{"error":"Source is not available"}"#),
+        ])
+        await #expect(throws: Playback.Problem.noReadySource) {
+            try await playback(fake).acquire("r1", allowingSourceFallback: false)
+        }
+        #expect(fake.requests.filter { $0.line == "POST /api/v1/playback/leases" }.compactMap { $0.json?["source_id"] } == ["s1"])
+        #expect(!fake.requests.contains { $0.line == "POST /api/v1/recordings/r1/sources/resolve" })
+    }
+
+    @Test func failedLeaseAttemptsCountAgainstTheSixSourceLimit() async {
+        let manySources = (0..<8).map { index in
+            #"{"id":"s\#(index)","recording_id":"r1","provider":"service","label":"Service","ready":true,"can_prepare":false}"#
+        }.joined(separator: ",")
+        let fake = FakeServer(routes: [
+            "GET /api/v1/recordings/r1/playback-sources": .json(200, "[\(manySources)]"),
+            "POST /api/v1/playback/leases": .json(502, #"{"error":"Temporarily unavailable"}"#),
+        ])
+        await #expect(throws: HitoAPI.Problem.unexpected(502)) {
+            try await playback(fake).prepare("r1")
+        }
+        #expect(fake.requests.filter { $0.line == "POST /api/v1/playback/leases" }.count == SourceFallback.attempts)
+    }
+
     @Test func inconclusiveLeaseFailuresPropagateInsteadOfBecomingNoSource() async {
         func failure(_ answer: FakeServer.Answer) async -> HitoAPI.Problem? {
             let fake = FakeServer(routes: [
@@ -194,6 +220,19 @@ import Testing
         await #expect(throws: HitoAPI.Problem.unexpected(503)) {
             try await playback(resolution).acquire("r1")
         }
+    }
+
+    @Test func disabledFallbackStillResolvesWhenNoSourceIsReady() async {
+        let none = #"[{"id":"s0","recording_id":"r1","provider":"youtube","label":"YouTube","ready":false,"can_prepare":true}]"#
+        let fake = FakeServer(routes: [
+            "GET /api/v1/recordings/r1/playback-sources": .json(200, none),
+            "POST /api/v1/recordings/r1/sources/resolve": .json(200, #"{"outcome":"ready","sources":[]}"#),
+        ])
+        await #expect(throws: Playback.Problem.noReadySource) {
+            try await playback(fake).acquire("r1", allowingSourceFallback: false)
+        }
+        #expect(fake.requests.contains { $0.line == "POST /api/v1/recordings/r1/sources/resolve" })
+        #expect(!fake.requests.contains { $0.line == "POST /api/v1/playback/leases" })
     }
 
     @Test func aResolutionOutageDoesNotMarkTheUpcomingTrackUnplayable() async {
