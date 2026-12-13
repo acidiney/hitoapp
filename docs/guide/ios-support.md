@@ -38,6 +38,8 @@ On supported servers, **Settings → Profile → Delete my account** asks for yo
 
 ## Report an app problem
 
-For a non-sensitive bug report or suggestion, use the public [Hito project issues](https://github.com/acidiney/hitoapp/issues). Include your iOS version, the screen you were on, the error text, and the steps that led to the problem.
+For private app support, email [hireme@acidineydias.dev](mailto:hireme@acidineydias.dev). You can also report non-sensitive bugs or suggest improvements in the public [Hito project issues](https://github.com/acidiney/hitoapp/issues).
 
-Issues are public. Do not include passwords, PINs, session tokens, plugin tokens, private server addresses or hostnames, listening history, media files, or screenshots and logs that expose them. Redact private details before sharing. For account access, server setup, or server data questions, contact the person who operates your server.
+Include your iOS version, the screen you were on, the error text and the steps that led to the problem. Keep passwords, PINs, session tokens, plugin credentials, private server addresses, listening history and media files out of both email and public reports. Redact private details from screenshots and logs before sharing them.
+
+For account access, server setup, or server data questions, contact the person who operates your server.
