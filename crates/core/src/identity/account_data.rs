@@ -311,10 +311,11 @@ mod tests {
     use crate::store::Store;
     use std::collections::BTreeSet;
 
-    const OUTSIDE_THE_ACCOUNT_GRAPH: [&str; 10] = [
+    const OUTSIDE_THE_ACCOUNT_GRAPH: [&str; 11] = [
         "correction_erasure_scopes",
         "erased_download_files",
         "erased_replica_profiles",
+        "installation_state",
         "musicbrainz_genre_lookups",
         "musicbrainz_genres",
         "plugin_services",
