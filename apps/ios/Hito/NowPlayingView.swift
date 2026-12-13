@@ -160,23 +160,32 @@ struct NowPlayingView: View {
 
     private func landscapeArtwork(_ track: Track, size: CGSize) -> some View {
         let coverSize = max(120, min(size.height - 24, size.width * 0.39))
+        let availableWidth = size.width - 40
+        let showsArtwork = availableWidth >= coverSize + 24 + Self.landscapeTransportMinimumWidth
         return HStack(spacing: 24) {
-            covers(track)
-                .frame(width: coverSize, height: coverSize)
-                .clipped()
-                .gesture(pullToClose)
-            VStack(spacing: 6) {
-                playerHeader(track)
-                    .simultaneousGesture(pullToClose)
-                adaptiveTrackDetails(track)
-                timeline
-                transportControls
-                PanelPicker(selection: .artwork) { pick($0) }
+            if showsArtwork {
+                covers(track)
+                    .frame(width: coverSize, height: coverSize)
+                    .clipped()
+                    .gesture(pullToClose)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            landscapeControls(track)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func landscapeControls(_ track: Track) -> some View {
+        VStack(spacing: 6) {
+            playerHeader(track)
+                .simultaneousGesture(pullToClose)
+            adaptiveTrackDetails(track)
+            timeline
+            transportRow(spacing: 0)
+                .frame(minWidth: Self.landscapeTransportMinimumWidth)
+            PanelPicker(selection: .artwork) { pick($0) }
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -268,17 +277,23 @@ struct NowPlayingView: View {
     }
 
     private var transportControls: some View {
-        HStack {
+        transportRow()
+    }
+
+    private static let landscapeTransportMinimumWidth: CGFloat = 280
+
+    private func transportRow(spacing: CGFloat? = nil) -> some View {
+        HStack(spacing: spacing) {
             IconButton(icon: "shuffle", label: "Shuffle", size: 48, glyph: 20, color: player.shuffled ? Theme.focus : Theme.soft, action: player.toggleShuffle)
                 .accessibilityAddTraits(player.shuffled ? .isSelected : [])
-            Spacer()
+            Spacer(minLength: 0)
             IconButton(icon: "previous", label: "Previous track", size: 56, glyph: 26, action: player.previous)
-            Spacer()
+            Spacer(minLength: 0)
             PlayButton(player: player, size: 72, light: true, glyph: 26)
-            Spacer()
+            Spacer(minLength: 0)
             IconButton(icon: "next", label: "Next track", size: 56, glyph: 26, action: player.next)
                 .disabled(!player.queue.hasNext)
-            Spacer()
+            Spacer(minLength: 0)
             RepeatButton(player: player)
         }
     }
