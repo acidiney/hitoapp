@@ -96,7 +96,7 @@ async fn bootstrap(
             (
                 header::SET_COOKIE,
                 format!(
-                    "hito_desktop={}; Path=/; HttpOnly; SameSite=Strict",
+                    "hito_desktop={}; Path=/; HttpOnly; SameSite=Lax",
                     access.cookie
                 ),
             ),

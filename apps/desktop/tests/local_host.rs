@@ -46,7 +46,7 @@ async fn only_the_bootstrapped_window_can_access_the_local_application() {
     assert_eq!(bootstrap.headers()["location"], "/library");
     let cookie = bootstrap.headers()["set-cookie"].to_str().unwrap();
     assert!(cookie.contains("HttpOnly"));
-    assert!(cookie.contains("SameSite=Strict"));
+    assert!(cookie.contains("SameSite=Lax"));
     let cookie = cookie.split(';').next().unwrap();
     assert_eq!(
         client.get(url).send().await.unwrap().status(),
