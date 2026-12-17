@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Hito" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/hito_ground</item>
+        <item name="android:statusBarColor">@color/hito_ground</item>
+        <item name="android:navigationBarColor">@color/hito_bar</item>
+    </style>
+
+    <style name="Theme.Hito.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/hito_ground</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.Hito</item>
+    </style>
+</resources>
