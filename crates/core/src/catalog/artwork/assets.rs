@@ -99,6 +99,7 @@ pub(super) async fn publish(
         .execute(&mut *publication)
         .await?;
     prune(&mut publication, Some(account)).await?;
+    capacity::release(&mut publication, account, Some(fetch), Some(&hash), 0).await?;
     let after = capacity::usage(&mut publication, account, Some(fetch)).await?;
     if let Err(error) = capacity::publication(before, after) {
         publication.rollback().await?;
@@ -134,6 +135,7 @@ pub(super) async fn publish_lookup(
         return Ok(false);
     }
     prune(&mut publication, Some(&lookup.user_id)).await?;
+    capacity::release(&mut publication, &lookup.user_id, None, Some(&hash), 0).await?;
     let after = capacity::usage(&mut publication, &lookup.user_id, None).await?;
     if let Err(error) = capacity::publication(before, after) {
         publication.rollback().await?;
