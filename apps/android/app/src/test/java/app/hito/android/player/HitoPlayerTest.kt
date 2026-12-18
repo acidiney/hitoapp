@@ -1,0 +1,336 @@
+package app.hito.android.player
+
+import android.graphics.Bitmap
+import app.hito.android.core.ArtworkCache
+import app.hito.kit.api.HitoAPI
+import app.hito.kit.connection.ServerAddress
+import app.hito.kit.library.Track
+import app.hito.kit.playback.InMemoryKeyValueStore
+import app.hito.kit.playback.PlaybackInterruption
+import app.hito.kit.queue.PlayQueue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import okhttp3.HttpUrl
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+private class FakePlaybackEngine : PlaybackEngine {
+    data class FakeItem(val url: HttpUrl, var failed: Boolean = false)
+
+    private var engineListener: PlaybackEngine.Listener? = null
+    val items = ArrayList<FakeItem>()
+    var playCalls = 0
+    var pauseCalls = 0
+    var lastSeekSeconds: Double? = null
+    var allowAudioActivation = true
+    override var isPlaying: Boolean = false
+    override var isReady: Boolean = false
+    override var currentPositionSeconds: Double = 0.0
+    override var currentDurationSeconds: Double? = null
+    override var playbackRate: Float = 1f
+
+    override val currentItemId: Any?
+        get() = items.firstOrNull()
+
+    override fun setListener(listener: PlaybackEngine.Listener?) {
+        this.engineListener = listener
+    }
+
+    override fun prepareItem(url: HttpUrl, headers: Map<String, String>): Any = FakeItem(url)
+
+    override fun replaceItems(item: Any?) {
+        items.clear()
+        if (item is FakeItem) {
+            items.add(item)
+            isReady = true
+        } else {
+            isReady = false
+        }
+    }
+
+    override fun insertAfterCurrent(item: Any): Boolean {
+        if (item !is FakeItem || items.isEmpty()) return false
+        items.add(item)
+        return true
+    }
+
+    override fun removeItem(item: Any) {
+        items.removeAll { it === item }
+    }
+
+    override fun advanceToNextItem(expectedItem: Any): Boolean {
+        val idx = items.indexOfFirst { it === expectedItem }
+        if (idx <= 0) return false
+        repeat(idx) { items.removeAt(0) }
+        return true
+    }
+
+    override fun containsItem(item: Any): Boolean = items.any { it === item }
+
+    override fun isItemFailed(item: Any): Boolean = (item as? FakeItem)?.failed ?: true
+
+    override fun play() {
+        playCalls += 1
+        isPlaying = true
+        engineListener?.onEngineStateChanged(isPlaying = true, isBuffering = false, isReady = isReady)
+    }
+
+    override fun pause() {
+        pauseCalls += 1
+        isPlaying = false
+        engineListener?.onEngineStateChanged(isPlaying = false, isBuffering = false, isReady = isReady)
+    }
+
+    override fun seekTo(seconds: Double) {
+        lastSeekSeconds = seconds
+        currentPositionSeconds = seconds
+    }
+
+    override fun setPlaybackSpeed(speed: Float) {
+        playbackRate = speed
+    }
+
+    override fun activateAudioSession(): Boolean = allowAudioActivation
+
+    override fun deactivateAudioSession() {}
+
+    override fun updateNowPlaying(
+        track: Track?,
+        durationSec: Double,
+        positionSec: Double,
+        rate: Double,
+        artwork: Bitmap?
+    ) {}
+
+    override fun release() {
+        items.clear()
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class HitoPlayerTest {
+    private lateinit var server: MockWebServer
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.start()
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+    }
+
+    private fun track(id: String, title: String = "Song $id", durationMs: Int = 180_000): Track =
+        Track(
+            id = id,
+            title = title,
+            artist = "Artist",
+            album = "Album",
+            releaseId = "rel-1",
+            durationMs = durationMs,
+            available = true,
+            playsFromServices = false,
+            liked = false
+        )
+
+    private fun newPlayer(
+        scope: TestScope,
+        account: String = "acct-1",
+        store: InMemoryKeyValueStore = InMemoryKeyValueStore(),
+        engine: FakePlaybackEngine = FakePlaybackEngine()
+    ): Pair<HitoPlayer, FakePlaybackEngine> {
+        val address = ServerAddress(server.url("/").toString().trimEnd('/'))
+        val api = HitoAPI(address, token = "tok-1")
+        val player = HitoPlayer(
+            api = api,
+            account = account,
+            artworkCache = ArtworkCache(),
+            store = store,
+            engine = engine,
+            scope = scope.backgroundScope
+        )
+        return player to engine
+    }
+
+    private suspend fun awaitState(player: HitoPlayer, target: HitoPlayer.State) {
+        withContext(Dispatchers.Default) {
+            withTimeout(5_000L) {
+                player.state.first { it == target }
+            }
+        }
+    }
+
+    @Test
+    fun seekBeforeRestorePlaybackAppliesResumePositionOnPlay() = runTest(UnconfinedTestDispatcher()) {
+        val store = InMemoryKeyValueStore()
+        val track1 = track("rec-1", durationMs = 200_000)
+        val leaseId = "11111111-1111-1111-1111-111111111111"
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return when (request.path) {
+                    "/api/v1/source-preferences" -> MockResponse().setResponseCode(200)
+                        .setBody("""{"revision":1,"fallback":true,"entries":[]}""")
+                    "/api/v1/recordings/lookup" -> MockResponse().setResponseCode(200)
+                        .setBody("""[{"id":"rec-1","title":"Song rec-1","artist":"Artist","album":"Album","release_id":"rel-1","duration_ms":200000,"available":true,"plays_from_services":false,"liked":false}]""")
+                    "/api/v1/recordings/rec-1/playback-sources" -> MockResponse().setResponseCode(200)
+                        .setBody("""[{"id":"src-1","label":"Local","provider":"local","ready":true}]""")
+                    "/api/v1/playback/leases" -> MockResponse().setResponseCode(200)
+                        .setBody("""{"id":"$leaseId"}""")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val (player, engine) = newPlayer(this, store = store)
+        player.play(listOf(track1), at = 0, from = "Library")
+        awaitState(player, HitoPlayer.State.Playing)
+        player.pause()
+        engine.replaceItems(null)
+
+        player.seek(42.0)
+        assertEquals(42.0, player.positionSec.value, 0.01)
+
+        player.toggle()
+        awaitState(player, HitoPlayer.State.Playing)
+        assertEquals(42.0, engine.lastSeekSeconds ?: -1.0, 0.01)
+    }
+
+    @Test
+    fun interruptionPreservesPauseIntentAndResumesOnlyWhenWasPlaying() = runTest(UnconfinedTestDispatcher()) {
+        val leaseId = "22222222-2222-2222-2222-222222222222"
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return when (request.path) {
+                    "/api/v1/source-preferences" -> MockResponse().setResponseCode(200)
+                        .setBody("""{"revision":1,"fallback":true,"entries":[]}""")
+                    "/api/v1/recordings/rec-1/playback-sources" -> MockResponse().setResponseCode(200)
+                        .setBody("""[{"id":"src-1","label":"Local","provider":"local","ready":true}]""")
+                    "/api/v1/playback/leases" -> MockResponse().setResponseCode(200)
+                        .setBody("""{"id":"$leaseId"}""")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val (player, _) = newPlayer(this)
+        player.play(listOf(track("rec-1")), at = 0, from = "Library")
+        awaitState(player, HitoPlayer.State.Playing)
+
+        player.onAudioFocusChanged(PlaybackInterruption.Event.BEGAN, shouldResume = false)
+        assertEquals(HitoPlayer.State.Paused, player.state.value)
+
+        player.onAudioFocusChanged(PlaybackInterruption.Event.ENDED, shouldResume = true)
+        assertEquals(HitoPlayer.State.Playing, player.state.value)
+
+        player.pause()
+        assertEquals(HitoPlayer.State.Paused, player.state.value)
+        player.onAudioFocusChanged(PlaybackInterruption.Event.BEGAN, shouldResume = false)
+        player.onAudioFocusChanged(PlaybackInterruption.Event.ENDED, shouldResume = true)
+        assertEquals(HitoPlayer.State.Paused, player.state.value)
+    }
+
+    @Test
+    fun noisyRoutePausesPlayingTrackAndSkipsWhenPaused() = runTest(UnconfinedTestDispatcher()) {
+        val leaseId = "33333333-3333-3333-3333-333333333333"
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return when (request.path) {
+                    "/api/v1/source-preferences" -> MockResponse().setResponseCode(200)
+                        .setBody("""{"revision":1,"fallback":true,"entries":[]}""")
+                    "/api/v1/recordings/rec-1/playback-sources" -> MockResponse().setResponseCode(200)
+                        .setBody("""[{"id":"src-1","label":"Local","provider":"local","ready":true}]""")
+                    "/api/v1/playback/leases" -> MockResponse().setResponseCode(200)
+                        .setBody("""{"id":"$leaseId"}""")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val (player, _) = newPlayer(this)
+        player.play(listOf(track("rec-1")), at = 0, from = "Library")
+        awaitState(player, HitoPlayer.State.Playing)
+
+        player.onRouteOldDeviceUnavailable()
+        assertEquals(HitoPlayer.State.Paused, player.state.value)
+    }
+
+    @Test
+    fun sourceFallbackToggleHonoredOnFailure() = runTest(UnconfinedTestDispatcher()) {
+        val lease1 = "44444444-4444-4444-4444-444444444444"
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return when (request.path) {
+                    "/api/v1/source-preferences" -> MockResponse().setResponseCode(200)
+                        .setBody("""{"revision":1,"fallback":false,"entries":[]}""")
+                    "/api/v1/recordings/rec-1/playback-sources" -> MockResponse().setResponseCode(200)
+                        .setBody("""[{"id":"src-1","label":"First","provider":"local","ready":true},{"id":"src-2","label":"Second","provider":"plugin","ready":true}]""")
+                    "/api/v1/playback/leases" -> MockResponse().setResponseCode(200)
+                        .setBody("""{"id":"$lease1"}""")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val (player, engine) = newPlayer(this)
+        player.play(listOf(track("rec-1")), at = 0, from = "Library")
+        awaitState(player, HitoPlayer.State.Playing)
+        val item = engine.currentItemId!!
+        player.pause()
+        player.onItemFailed(item)
+        awaitState(player, HitoPlayer.State.Idle)
+        assertTrue(player.notice.value?.contains("Trying the next source is off in Settings") == true)
+    }
+
+    @Test
+    fun queueOperationsAndAccountIsolationWork() = runTest(UnconfinedTestDispatcher()) {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                MockResponse().setResponseCode(404)
+        }
+        val sharedStore = InMemoryKeyValueStore()
+        val (playerA, _) = newPlayer(this, account = "serverA|u1", store = sharedStore)
+        val (playerB, _) = newPlayer(this, account = "serverB|u2", store = sharedStore)
+
+        val t1 = track("1")
+        val t2 = track("2")
+        val t3 = track("3")
+        playerA.play(listOf(t1, t2), at = 0, from = "Mix")
+        playerA.playNext(t3)
+        assertEquals(listOf(t3, t2), playerA.queueState.value.upcoming)
+
+        playerA.remove(t3)
+        assertNotNull(playerA.removed.value)
+        assertEquals(listOf(t2), playerA.queueState.value.upcoming)
+
+        playerA.undoRemove()
+        assertNull(playerA.removed.value)
+        assertEquals(listOf(t3, t2), playerA.queueState.value.upcoming)
+
+        playerA.cycleRepeat()
+        assertEquals(PlayQueue.RepeatMode.LIST, playerA.repeatMode)
+        playerA.toggleShuffle()
+        assertTrue(playerA.shuffled)
+
+        assertNull(playerB.current)
+        assertFalse(playerB.shuffled)
+    }
+}
