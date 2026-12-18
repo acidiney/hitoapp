@@ -1,14 +1,23 @@
 package app.hito.android
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import androidx.annotation.OptIn
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.MediaStyleNotificationHelper
 import app.hito.android.player.HitoPlayer
 import java.lang.ref.WeakReference
 
@@ -46,6 +55,7 @@ object PlaybackSessionRegistry {
 
     fun updateMetadata(metadata: MediaMetadata?) {
         latestMetadata = metadata
+        activeServiceRef?.get()?.refreshNotification()
     }
 
     fun currentHitoPlayer(): HitoPlayer? = activePlayerRef?.get()
@@ -59,10 +69,33 @@ object PlaybackSessionRegistry {
 class HitoPlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var fallbackPlayer: ExoPlayer? = null
+    private var foregroundStarted = false
 
     override fun onCreate() {
         super.onCreate()
+        ensureNotificationChannel()
+        setMediaNotificationProvider(
+            DefaultMediaNotificationProvider.Builder(this)
+                .setNotificationId(NOTIFICATION_ID)
+                .setChannelId(CHANNEL_ID)
+                .build()
+        )
         PlaybackSessionRegistry.registerService(this)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        bindActiveSession()
+        val session = mediaSession
+        if (session != null) {
+            ServiceCompat.startForeground(
+                this,
+                NOTIFICATION_ID,
+                buildNotification(session),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            )
+            foregroundStarted = true
+        }
+        return super.onStartCommand(intent, flags, startId)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
@@ -86,14 +119,68 @@ class HitoPlaybackService : MediaSessionService() {
         if (existing != null) {
             existing.player = wrapped
         } else {
-            mediaSession = MediaSession.Builder(this, wrapped).build()
+            val created = MediaSession.Builder(this, wrapped)
+                .setSessionActivity(launchPendingIntent())
+                .build()
+            mediaSession = created
+            addSession(created)
         }
     }
 
     fun unbindActiveSession() {
+        foregroundStarted = false
         val existing = mediaSession ?: return
         existing.player = ensureFallbackPlayer()
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+    }
+
+    fun refreshNotification() {
+        val session = mediaSession ?: return
+        if (!foregroundStarted) return
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        runCatching {
+            manager.notify(NOTIFICATION_ID, buildNotification(session))
+        }
+    }
+
+    private fun ensureNotificationChannel() {
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            CHANNEL_NAME,
+            NotificationManager.IMPORTANCE_LOW
+        )
+        manager.createNotificationChannel(channel)
+    }
+
+    private fun launchPendingIntent(): PendingIntent {
+        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+            ?: Intent(this, MainActivity::class.java)
+        launchIntent.flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        return PendingIntent.getActivity(
+            this,
+            0,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun buildNotification(session: MediaSession): Notification {
+        val metadata = PlaybackSessionRegistry.currentMetadata()
+        val title = metadata?.title?.toString()?.takeIf { it.isNotBlank() } ?: "Hito"
+        val artist = metadata?.artist?.toString()?.takeIf { it.isNotBlank() }
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_note)
+            .setContentTitle(title)
+            .setContentIntent(launchPendingIntent())
+            .setStyle(MediaStyleNotificationHelper.MediaStyle(session))
+            .setOngoing(true)
+            .setSilent(true)
+        if (artist != null) {
+            builder.setContentText(artist)
+        }
+        return builder.build()
     }
 
     private fun ensureFallbackPlayer(): ExoPlayer {
@@ -201,11 +288,18 @@ class HitoPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        foregroundStarted = false
         PlaybackSessionRegistry.unregisterService(this)
         mediaSession?.release()
         mediaSession = null
         fallbackPlayer?.release()
         fallbackPlayer = null
         super.onDestroy()
+    }
+
+    companion object {
+        private const val CHANNEL_ID: String = "hito_playback"
+        private const val CHANNEL_NAME: String = "Playback"
+        private const val NOTIFICATION_ID: Int = 1001
     }
 }
