@@ -391,7 +391,7 @@ private fun TabRootContent(
                 HitoTab.Discover -> DiscoverScreen(
                     openSearch = { navigator.selectTab(HitoTab.Search) }
                 )
-                HitoTab.Library -> LibraryScreen()
+                HitoTab.Library -> LibraryScreen(active = active)
                 HitoTab.Plugins -> PluginsScreen()
             }
         }

@@ -43,6 +43,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -54,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -67,6 +69,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.hito.android.core.Cover
 import app.hito.android.core.HitoRoute
 import app.hito.android.core.LibraryRow
@@ -100,6 +105,8 @@ import app.hito.kit.library.TrackSort
 import app.hito.kit.playback.ListeningHistory
 import app.hito.kit.playback.Playback
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -133,6 +140,7 @@ enum class TrackShown {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun LibraryScreen(
+    active: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val model = LocalAppModel.current
@@ -201,6 +209,37 @@ fun LibraryScreen(
         }
     }
 
+    suspend fun reloadAllSuspending() {
+        val currentApi = api ?: return
+        val library = Library(currentApi)
+        reloadTracks()
+        reloadLiked()
+        albums.reset { library.albums(offset = it) }
+        artists.reset { library.artists(offset = it) }
+        chosen.reset { ArtistGroups(currentApi).chosen(offset = it) }
+        coroutineScope {
+            val tracksJob = async { tracks.more(model) }
+            val albumsJob = async { albums.more(model) }
+            val artistsJob = async { artists.more(model) }
+            val chosenJob = async { chosen.more(model) }
+            val playlistsJob = async { loadPlaylists() }
+            val likedJob = if (section == LibrarySection.Liked) async { likedTracks.more(model) } else null
+            tracksJob.await()
+            albumsJob.await()
+            artistsJob.await()
+            chosenJob.await()
+            playlistsJob.await()
+            likedJob?.await()
+        }
+        filtersSupported = try {
+            library.filtersByAvailability()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            filtersSupported
+        }
+    }
+
     fun reloadAll() {
         val currentApi = api ?: return
         val library = Library(currentApi)
@@ -210,6 +249,29 @@ fun LibraryScreen(
         artists.reset { library.artists(offset = it) }
         chosen.reset { ArtistGroups(currentApi).chosen(offset = it) }
         scope.launch { loadPlaylists() }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, api) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME &&
+                api != null &&
+                tracks.isEmpty &&
+                !tracks.loading
+            ) {
+                reloadAll()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(active, api) {
+        if (active && api != null && tracks.isEmpty && !tracks.loading) {
+            reloadAll()
+        }
     }
 
     LaunchedEffect(api) {
@@ -237,10 +299,15 @@ fun LibraryScreen(
 
     LaunchedEffect(section) {
         selected = null
-        if (section == LibrarySection.Playlists) {
-            loadPlaylists()
-        } else if (section == LibrarySection.Liked && likedTracks.total == null && api != null) {
-            reloadLiked()
+        when (section) {
+            LibrarySection.Tracks -> if (tracks.isEmpty && !tracks.loading && api != null) reloadAll()
+            LibrarySection.Albums -> if (albums.isEmpty && !albums.loading && api != null) reloadAll()
+            LibrarySection.Artists -> if (artists.isEmpty && !artists.loading && api != null) reloadAll()
+            LibrarySection.Playlists -> loadPlaylists()
+            LibrarySection.Liked -> if ((likedTracks.total == null || likedTracks.isEmpty) && !likedTracks.loading && api != null) reloadLiked()
+            LibrarySection.Podcasts,
+            LibrarySection.Audiobooks,
+            LibrarySection.History -> Unit
         }
     }
 
@@ -359,13 +426,15 @@ fun LibraryScreen(
                     scope.launch {
                         refreshing = true
                         try {
-                            reloadAll()
+                            reloadAllSuspending()
                         } finally {
                             refreshing = false
                         }
                     }
                 },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .clipToBounds()
             ) {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),

@@ -58,6 +58,7 @@ import app.hito.kit.library.TrackSort
 import app.hito.kit.playback.Playback
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 
 @Stable
@@ -77,6 +78,7 @@ class FeedState<Item>(
 
     private var fetch: (suspend (Int) -> Page<Item>)? = null
     private var generation: Int = 0
+    private var inFlight: CompletableDeferred<Unit>? = null
 
     val isEmpty: Boolean
         get() = total == 0 && unsupported == null
@@ -93,6 +95,8 @@ class FeedState<Item>(
 
     fun reset(fetch: suspend (Int) -> Page<Item>) {
         generation += 1
+        inFlight?.complete(Unit)
+        inFlight = null
         this.fetch = fetch
         items = emptyList()
         total = null
@@ -103,6 +107,8 @@ class FeedState<Item>(
 
     fun clear() {
         generation += 1
+        inFlight?.complete(Unit)
+        inFlight = null
         fetch = null
         items = emptyList()
         total = null
@@ -113,11 +119,18 @@ class FeedState<Item>(
 
     suspend fun more(model: AppModel) {
         val loader = fetch ?: return
+        val existing = inFlight
+        if (loading && existing != null) {
+            existing.await()
+            return
+        }
         if (loading || !hasMore) return
+        val current = generation
+        val deferred = CompletableDeferred<Unit>()
+        inFlight = deferred
         loading = true
         failed = false
         val offset = items.size
-        val current = generation
         try {
             val page = loader(offset)
             if (current != generation) return
@@ -137,7 +150,9 @@ class FeedState<Item>(
             failed = true
             model.handle(error)
         } finally {
+            deferred.complete(Unit)
             if (current == generation) {
+                inFlight = null
                 loading = false
             }
         }
