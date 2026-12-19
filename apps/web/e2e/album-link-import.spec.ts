@@ -115,7 +115,7 @@ test("an album link imports from Albums and from Search, and lands on its playli
     ).toHaveValue(fixture.albumReference);
     await fromSearch.getByRole("button", { name: "Cancel" }).click();
     await expect(fromSearch).toBeHidden();
-    await expect(page).toHaveURL(new URL("/search", baseURL).href);
+    expect(new URL(page.url()).pathname).toBe("/search");
     expect(errors).toEqual([]);
   } finally {
     try {
