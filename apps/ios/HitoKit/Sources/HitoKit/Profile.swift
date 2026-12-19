@@ -179,25 +179,33 @@ extension Profile {
         case tooManyTries
         case locked
         case unsupported
+        case administratorConfirmationRejected
     }
 
     struct DeleteAccount: Encodable {
         let username: String
         let currentPassword: String
+        let confirmAdminLoss: Bool?
 
         enum CodingKeys: String, CodingKey {
             case username
             case currentPassword = "current_password"
+            case confirmAdminLoss = "confirm_admin_loss"
         }
     }
 
-    public func deleteAccount(username: String, currentPassword: String) async throws {
+    public func deleteAccount(username: String, currentPassword: String, confirmAdministratorLoss: Bool = false) async throws {
         do {
-            try await api.deleteNoContent(["api", "v1", "account"], body: DeleteAccount(username: username, currentPassword: currentPassword))
+            let confirmAdminLoss = confirmAdministratorLoss ? true : nil
+            try await api.deleteNoContent(["api", "v1", "account"], body: DeleteAccount(username: username, currentPassword: currentPassword, confirmAdminLoss: confirmAdminLoss))
         } catch HitoAPI.Problem.locked {
             throw DeleteAccountProblem.locked
         } catch HitoAPI.Problem.refused(409) {
             throw DeleteAccountProblem.conflict
+        } catch HitoAPI.Problem.refused(400) where confirmAdministratorLoss {
+            throw DeleteAccountProblem.administratorConfirmationRejected
+        } catch HitoAPI.Problem.refused(422) where confirmAdministratorLoss {
+            throw DeleteAccountProblem.administratorConfirmationRejected
         } catch HitoAPI.Problem.refused(422) {
             throw DeleteAccountProblem.wrongPassword
         } catch HitoAPI.Problem.refused(429) {

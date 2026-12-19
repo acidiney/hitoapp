@@ -12,6 +12,7 @@ Responses include a generated `X-Request-Id` for correlation. Errors use an `err
 | Sessions | `POST /login`, `POST /logout`, `GET /me` |
 | Screen lock and optional PIN ([details](../guide/account.md)) | `GET` / `POST /account/lock`, `POST /account/unlock`, `PUT /account/pin`, `POST /account/pin/remove` |
 | Change password, list and revoke the account's own sessions ([details](../guide/account.md)) | `POST /account/password`, `GET` / `DELETE /account/sessions`, `DELETE /account/sessions/{id}` |
+| Delete the signed-in account after username and password confirmation | `DELETE /account` with `username`, `current_password` and optional `confirm_admin_loss` |
 | Set or clear the account's own display name ([details](../guide/account.md)) | `PUT /account/display-name` |
 | Upload, replace or remove the account's own avatar photo; read it (own account and administrators) ([details](../guide/account.md)) | `PUT` / `DELETE /account/avatar`, `GET /accounts/{id}/avatar` |
 | Administrator account management | `GET` / `POST /users`, `DELETE /users/{id}` with `{"username"}` ([account deletion](architecture.md#account-deletion)) |

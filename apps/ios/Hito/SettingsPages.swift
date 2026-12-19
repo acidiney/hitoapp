@@ -118,6 +118,7 @@ struct ProfileView: View {
                                 Text("Delete my account").font(Theme.bodyMedium).foregroundStyle(Theme.danger).frame(minHeight: 44)
                             }
                             .buttonStyle(.plain)
+                            .accessibilityIdentifier("open-account-deletion")
                         }
                     }
                 }
@@ -156,18 +157,17 @@ struct ProfileView: View {
         }
         .sheet(isPresented: $deletingAccount) {
             if let user {
-                DeleteMyAccountSheet(user: user) { username, password in
+                DeleteMyAccountSheet(user: user) { username, password, confirmsAdminLoss in
                     guard let api = model.api else { return "Sign in again before deleting your account." }
                     guard let context = model.accountDeletionContext() else { return "Sign in again before deleting your account." }
                     guard context.address == api.address, context.userID == user.id else { return "Sign in again before deleting your account." }
                     do {
-                        try await Profile(api: api).deleteAccount(username: username, currentPassword: password)
+                        try await Profile(api: api).deleteAccount(username: username, currentPassword: password, confirmAdministratorLoss: confirmsAdminLoss)
                         model.deleteCompleted(context)
                         return nil
                     } catch Profile.DeleteAccountProblem.conflict {
                         guard model.isCurrent(context) else { return "Your session changed. Sign in again." }
-                        let message = "The account changed. Check the username and current password, then try again."
-                        return user.admin ? "\(message) If this is the server's only administrator, another administrator must already exist." : message
+                        return "The account changed. Check the username and current password, then try again."
                     } catch Profile.DeleteAccountProblem.wrongPassword {
                         guard model.isCurrent(context) else { return "Your session changed. Sign in again." }
                         return "The current password isn't right."
@@ -181,6 +181,9 @@ struct ProfileView: View {
                     } catch Profile.DeleteAccountProblem.unsupported {
                         guard model.isCurrent(context) else { return "Your session changed. Sign in again." }
                         return "This server version doesn't support deleting your account here. Ask the server operator for help."
+                    } catch Profile.DeleteAccountProblem.administratorConfirmationRejected {
+                        guard model.isCurrent(context) else { return "Your session changed. Sign in again." }
+                        return "The server rejected administrator deletion. Check your password, or ask the machine owner to update the server."
                     } catch HitoAPI.Problem.noAnswer {
                         guard model.isCurrent(context) else { return "Your session changed. Sign in again." }
                         model.handle(HitoAPI.Problem.noAnswer)
@@ -288,11 +291,17 @@ struct ProfileView: View {
 struct DeleteMyAccountSheet: View {
     @Environment(\.dismiss) private var dismiss
     let user: User
-    let delete: (String, String) async -> String?
+    let delete: (String, String, Bool) async -> String?
+    @FocusState private var focusedField: DeleteAccountField?
     @State private var typedUsername = ""
     @State private var password = ""
+    @State private var confirmsAdministratorLoss = false
     @State private var problem: String?
     @State private var working = false
+
+    private var canDelete: Bool {
+        !working && !password.isEmpty && typedUsername == user.username && (!user.admin || confirmsAdministratorLoss)
+    }
 
     var body: some View {
         ScrollView {
@@ -301,29 +310,42 @@ struct DeleteMyAccountSheet: View {
                 Text("Your account, personal library in Hito, playlists, likes, listening history, connections and credentials are deleted from this server. Music files in your folders are left untouched. The server operator's backups may keep data until they expire. This cannot be undone.")
                     .font(Theme.small).foregroundStyle(Theme.soft)
                 if user.admin {
-                    Text("The server's only administrator can't be deleted. Another administrator must already exist.")
+                    Text("If you’re the last administrator, nobody can manage this server until its owner runs the recovery command. Setup stays closed. Other accounts and shared music remain.")
                         .font(Theme.small).foregroundStyle(Theme.quiet)
+                    Toggle("I understand I may leave the server without an administrator.", isOn: $confirmsAdministratorLoss)
+                        .font(Theme.small)
+                        .tint(Theme.focus)
+                        .accessibilityLabel("I understand I may leave the server without an administrator")
+                        .accessibilityIdentifier("confirm-admin-loss")
+                        .disabled(working)
                 }
                 Text("Enter your password and type \(user.username) to confirm.").font(Theme.small).foregroundStyle(Theme.quiet)
                 SecureField("Current password", text: $password)
                     .textContentType(nil)
                     .accessibilityLabel("Current password")
+                    .focused($focusedField, equals: .password)
+                    .submitLabel(.next)
+                    .onSubmit { focusedField = .username }
                     .padding(.horizontal, 16).frame(minHeight: 48).background(Capsule().fill(Theme.ground))
                     .disabled(working)
                 TextField("Username", text: $typedUsername)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .textContentType(nil)
                     .accessibilityLabel("Type \(user.username) to confirm")
+                    .focused($focusedField, equals: .username)
+                    .submitLabel(.done)
+                    .onSubmit { focusedField = nil }
                     .padding(.horizontal, 16).frame(minHeight: 48).background(Capsule().fill(Theme.ground))
                     .disabled(working)
                 if let problem { Text(problem).font(Theme.small).foregroundStyle(Theme.alert) }
                 Button {
-                    guard !working else { return }
+                    guard canDelete else { return }
                     working = true
                     let confirmation = typedUsername
                     let currentPassword = password
+                    let confirmsAdminLoss = user.admin && confirmsAdministratorLoss
                     Task {
-                        let result = await delete(confirmation, currentPassword)
+                        let result = await delete(confirmation, currentPassword, confirmsAdminLoss)
                         if result == nil {
                             password = ""
                             typedUsername = ""
@@ -339,7 +361,8 @@ struct DeleteMyAccountSheet: View {
                         .overlay(Capsule().strokeBorder(Color(hex: 0x5a3a32)))
                 }
                 .buttonStyle(.plain)
-                .disabled(working || password.isEmpty || typedUsername != user.username)
+                .disabled(!canDelete)
+                .accessibilityIdentifier("confirm-account-deletion")
                 Button("Cancel", role: .cancel) {
                     typedUsername = ""
                     password = ""
@@ -354,11 +377,17 @@ struct DeleteMyAccountSheet: View {
             .padding(20).foregroundStyle(Theme.text)
         }
         .scrollDismissesKeyboard(.interactively)
+        .background(Theme.field.ignoresSafeArea().onTapGesture { focusedField = nil })
         .presentationDetents([.large])
         .presentationBackground(Theme.field)
         .interactiveDismissDisabled(working)
         .disabled(working)
     }
+}
+
+private enum DeleteAccountField: Hashable {
+    case password
+    case username
 }
 
 struct PlaybackSettingsView: View {
@@ -532,7 +561,7 @@ struct AboutView: View {
             VStack(alignment: .leading, spacing: 28) {
                 SettingsGroup(title: "This app") {
                     SettingRow(title: "Version", detail: version, divided: false) { EmptyView() }
-                    if let supportURL = URL(string: "https://github.com/acidiney/hitoapp/blob/e44c052dcab8151041dd302c91b93232fc917001/docs/guide/ios-support.md") {
+                    if let supportURL = URL(string: "https://github.com/acidiney/hitoapp/blob/0b9bcff61e1d586bf192a40c9ec65623754bf93a/docs/guide/ios-support.md") {
                         SwiftUI.Link(destination: supportURL) {
                             HStack(spacing: 12) {
                                 VStack(alignment: .leading, spacing: 2) {

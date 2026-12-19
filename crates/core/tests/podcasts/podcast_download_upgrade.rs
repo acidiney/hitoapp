@@ -483,7 +483,7 @@ impl RetainedState {
     }
 
     async fn expecting_collection_artwork(mut self) -> Self {
-        let mut reference = collection_artwork_schema::reference_106().await;
+        let mut reference = collection_artwork_schema::reference_107().await;
         let declared = schema(&mut reference).await;
         let mut declared_indexes = indexes(&mut reference).await;
         for &(kind, name) in collection_artwork_schema::REPLACED
@@ -561,6 +561,7 @@ impl RetainedState {
             .chain(collection_artwork_schema::credit_member_matches_schema::ADDED)
             .chain(collection_artwork_schema::automatic_copies_schema::ADDED)
             .chain(collection_artwork_schema::automatic_copy_plays_schema::ADDED)
+            .chain(collection_artwork_schema::installation_state_schema::ADDED)
         {
             let key = (kind.to_owned(), name.to_owned());
             assert!(

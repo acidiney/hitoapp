@@ -132,7 +132,7 @@ pub use library_storage::{
     FolderWatchSettings, Job, JobFailure, LibraryStorage, MissingRecordingsRemoval, MusicFolder,
     SharedDirectory, WatchBackend, WatchMode, WatchStatus, WatchedFolder,
 };
-pub use maintenance::{MigrationOutcome, migrate_existing};
+pub use maintenance::{MigrationOutcome, migrate_existing, recover_existing_administrator};
 pub use metadata::{
     CreditedArtistView, InspectedTags, MetadataHistoryQuery, MetadataObservation,
     MusicBrainzArtistRole, MusicBrainzArtistTag, ObservationOrigin, ObservationPage, ObservedTag,

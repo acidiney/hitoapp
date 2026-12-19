@@ -156,6 +156,8 @@ pub struct DeleteAccount {
 pub struct DeleteOwnAccount {
     pub username: String,
     pub current_password: String,
+    #[serde(default)]
+    pub confirm_admin_loss: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

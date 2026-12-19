@@ -162,7 +162,7 @@ async fn locked_session_cannot_delete_account() {
 }
 
 #[tokio::test]
-async fn last_administrator_cannot_delete_themselves() {
+async fn last_administrator_requires_confirmation_and_cannot_reopen_setup() {
     let (_directory, app) = hang_guard("self deletion server fixture must start", app()).await;
     let (status, setup) = hang_guard(
         "administrator account fixture must be ready",
@@ -184,6 +184,39 @@ async fn last_administrator_cannot_delete_themselves() {
         "/api/v1/account",
         Some(admin),
         json!({"username":"admin","current_password":PASSWORD}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    let (status, _) = send(
+        &app,
+        "DELETE",
+        "/api/v1/account",
+        Some(admin),
+        json!({
+            "username":"admin",
+            "current_password":PASSWORD,
+            "confirm_admin_loss":true
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let (status, me) = send(&app, "GET", "/api/v1/me", Some(admin), Value::Null).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(me.get("id").is_none());
+    assert!(me.get("username").is_none());
+
+    let (status, setup) = send(&app, "GET", "/api/v1/setup", None, Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(setup["needs_setup"], false);
+
+    let (status, _) = send(
+        &app,
+        "POST",
+        "/api/v1/setup",
+        None,
+        json!({"username":"attacker","password":PASSWORD}),
     )
     .await;
     assert_eq!(status, StatusCode::CONFLICT);

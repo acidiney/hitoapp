@@ -4707,6 +4707,7 @@ export interface components {
             username: string;
         };
         DeleteOwnAccount: {
+            confirm_admin_loss?: boolean;
             current_password: string;
             username: string;
         };

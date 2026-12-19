@@ -29109,6 +29109,9 @@
           "current_password"
         ],
         "properties": {
+          "confirm_admin_loss": {
+            "type": "boolean"
+          },
           "current_password": {
             "type": "string"
           },

@@ -2,13 +2,18 @@ use super::{AuthSession, Credentials, Identity, User, credentials};
 use crate::{Error, Result};
 use uuid::Uuid;
 
+const SETUP_OPEN: &str = "SELECT setup_completed = 0
+    AND NOT EXISTS(SELECT 1 FROM users)
+    AND NOT EXISTS(SELECT 1 FROM libraries)
+    FROM installation_state WHERE singleton = 1";
+
 impl Identity {
     #[tracing::instrument(level = "debug", skip_all, err(Debug))]
     pub async fn needs_setup(&self) -> Result<bool> {
-        Ok(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM users")
+        let open = sqlx::query_scalar::<_, bool>(SETUP_OPEN)
             .fetch_one(&self.store.pool)
-            .await?
-            == 0)
+            .await?;
+        Ok(open)
     }
 
     pub async fn setup(&self, credentials: Credentials) -> Result<AuthSession> {
@@ -31,10 +36,8 @@ impl Identity {
             avatar_version: None,
         };
         let mut tx = self.store.pool.begin_with("BEGIN IMMEDIATE").await?;
-        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
-            .fetch_one(&mut *tx)
-            .await?;
-        if count > 0 {
+        let setup_open: bool = sqlx::query_scalar(SETUP_OPEN).fetch_one(&mut *tx).await?;
+        if !setup_open {
             return Err(Error::Conflict(
                 "Hito is already configured. Sign in instead.".into(),
             ));
