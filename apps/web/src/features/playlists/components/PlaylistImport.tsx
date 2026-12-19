@@ -7,7 +7,12 @@ import {
   type PlaylistCreationMode,
 } from "../hooks/useProviderPlaylist";
 import { importProblem } from "../model/importProblem";
-import { inferPlaylistService } from "../model/playlistService";
+import {
+  importLinkKind,
+  inferPlaylistService,
+  type ImportLinkKind,
+} from "../model/playlistService";
+import { IMPORT_SUBJECTS, recognisedText } from "../model/importSubject";
 import Button from "../../../shared/ui/Button";
 import ImportProgress from "./ImportProgress";
 
@@ -30,15 +35,18 @@ export default function PlaylistImport({
   account,
   connections,
   names,
+  subject = "playlist",
   initialReference = "",
   onCancel,
 }: {
   account: string;
   connections: Schema<"PluginInstallation">[];
   names: Record<string, string>;
+  subject?: ImportLinkKind;
   initialReference?: string;
   onCancel: () => void;
 }) {
+  const copy = IMPORT_SUBJECTS[subject];
   const providers = connections.filter((connection) =>
     connection.manifest.capabilities.includes("playlists"),
   );
@@ -50,8 +58,10 @@ export default function PlaylistImport({
   const inferred = inferPlaylistService(reference, providers, names);
   const chosen = providers.find((provider) => provider.id === choice) ?? null;
   const selected = chosen ?? inferred.provider ?? providers[0] ?? null;
+  const kind = importLinkKind(reference) ?? subject;
   const mode: PlaylistCreationMode =
-    chosenMode ?? (inferred.recognised ? "follow" : "copy");
+    chosenMode ??
+    (inferred.recognised && kind === "playlist" ? "follow" : "copy");
   const workflow = useProviderPlaylist(account, selected);
   const previousAttempt = workflow.attemptKind === mode;
   const serviceName = selected
@@ -64,14 +74,14 @@ export default function PlaylistImport({
         : "Import a copy"
       : previousAttempt
         ? "Follow as a new playlist"
-        : "Follow playlist";
+        : `Follow ${kind}`;
   function submit(event: FormEvent) {
     event.preventDefault();
     void workflow.create(reference, mode, interval);
   }
   if (!selected)
     return (
-      <section className="playlist-import" aria-label="Import a playlist">
+      <section className="playlist-import" aria-label={copy.title}>
         <p className="muted">
           {connections.length
             ? "Your connected services do not offer playlist imports. Connect another service in Plugins."
@@ -87,7 +97,7 @@ export default function PlaylistImport({
     );
   if (workflow.pending)
     return (
-      <section className="playlist-import" aria-label="Import a playlist">
+      <section className="playlist-import" aria-label={copy.title}>
         <ImportProgress
           kind={workflow.pendingKind ?? mode}
           service={serviceName}
@@ -103,7 +113,7 @@ export default function PlaylistImport({
       )
     : null;
   return (
-    <section className="playlist-import" aria-label="Import a playlist">
+    <section className="playlist-import" aria-label={copy.title}>
       <form className="playlist-import-form" onSubmit={submit}>
         {providers.length > 1 && (chosen || inferred.ambiguous) && (
           <label className="import-field">
@@ -121,7 +131,7 @@ export default function PlaylistImport({
           </label>
         )}
         <label className="import-field">
-          <span>Playlist link or identifier</span>
+          <span>{copy.field}</span>
           <span className="import-link">
             <Link2 size={18} aria-hidden="true" />
             <input
@@ -132,16 +142,11 @@ export default function PlaylistImport({
               required
               autoComplete="off"
               spellCheck={false}
-              placeholder="Paste a playlist link"
+              placeholder={copy.placeholder}
             />
           </span>
         </label>
-        {!reference.trim() && (
-          <p className="import-help">
-            A link looks like open.spotify.com/playlist/… or
-            youtube.com/playlist?list=…
-          </p>
-        )}
+        {!reference.trim() && <p className="import-help">{copy.help}</p>}
         {reference.trim() && (
           <div className="import-preview">
             <span className="import-preview-cover" aria-hidden="true" />
@@ -149,8 +154,8 @@ export default function PlaylistImport({
               <strong>{serviceName}</strong>
               <small>
                 {inferred.recognised
-                  ? "Playlist link recognised"
-                  : "Hito reads the playlist when you confirm"}
+                  ? recognisedText(kind)
+                  : `Hito reads the ${kind} when you confirm`}
               </small>
             </span>
           </div>

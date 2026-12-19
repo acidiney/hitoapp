@@ -20,9 +20,7 @@ test("the global field searches the whole app and is named plainly", () => {
   render(createElement(LibrarySearch, { query: "", target: "search" }));
   const field = screen.getByRole("textbox", { name: "Search" });
   expect(field.id).toBe("shell-search");
-  expect(field.getAttribute("placeholder")).toBe(
-    "Search, or paste a playlist link",
-  );
+  expect(field.getAttribute("placeholder")).toBe("Search, or paste a link");
   submit("tide");
   expect(router.get).toHaveBeenCalledWith("/search", { q: "tide" });
 });

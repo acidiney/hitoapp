@@ -5,7 +5,10 @@ import { log } from "../shared/log";
 import PlaylistLinkImport, {
   PlaylistLinkHint,
 } from "../features/playlists/components/PlaylistLinkImport";
-import { looksLikePlaylistLink } from "../features/playlists/model/playlistService";
+import {
+  importLinkKind,
+  type ImportLinkKind,
+} from "../features/playlists/model/playlistService";
 import PluginsPill from "./PluginsPill";
 import {
   SHELL_SEARCH_ID,
@@ -23,14 +26,17 @@ export default function LibrarySearch({
   target?: "library" | "albums" | "artists" | "search";
 }) {
   const [search, setSearch] = useState(query);
-  const [linkDialog, setLinkDialog] = useState<string | null>(null);
+  const [linkDialog, setLinkDialog] = useState<{
+    link: string;
+    kind: ImportLinkKind;
+  } | null>(null);
   useEffect(() => setSearch(query), [query]);
   const global = target === "search";
-  const playlistLink = global && looksLikePlaylistLink(search);
+  const linkKind = global ? importLinkKind(search) : null;
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (playlistLink) {
-      setLinkDialog(search.trim());
+    if (linkKind) {
+      setLinkDialog({ link: search.trim(), kind: linkKind });
       return;
     }
     log.info("navigation.search", { enabled: Boolean(search) });
@@ -49,9 +55,7 @@ export default function LibrarySearch({
           aria-label={global ? "Search" : `Search ${target}`}
           aria-keyshortcuts={shortcut.keys}
           placeholder={
-            global
-              ? "Search, or paste a playlist link"
-              : `Search your ${target}`
+            global ? "Search, or paste a link" : `Search your ${target}`
           }
           value={search}
           onChange={(event) => setSearch(event.target.value)}
@@ -60,17 +64,21 @@ export default function LibrarySearch({
         <button type="submit" className="sr-only">
           Search
         </button>
-        {playlistLink && (
+        {linkKind && (
           <PlaylistLinkHint
             link={search}
-            onOpen={() => setLinkDialog(search.trim())}
+            kind={linkKind}
+            onOpen={() =>
+              setLinkDialog({ link: search.trim(), kind: linkKind })
+            }
           />
         )}
       </form>
       <PluginsPill />
       {linkDialog !== null && (
         <PlaylistLinkImport
-          link={linkDialog}
+          link={linkDialog.link}
+          kind={linkDialog.kind}
           onClose={() => setLinkDialog(null)}
         />
       )}

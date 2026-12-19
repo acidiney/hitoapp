@@ -60,7 +60,7 @@ test("the shell serves bundled fonts, offers five destinations and focuses searc
   });
   await expect(homeSearch).toHaveAttribute(
     "placeholder",
-    "Search, or paste a playlist link",
+    "Search, or paste a link",
   );
   await page.keyboard.press("Control+K");
   await expect(homeSearch).toBeFocused();
@@ -146,7 +146,7 @@ test("on a phone only the Search page shows a search field and Home links to it"
   await expect(page.locator("#shell-search")).toHaveCount(0);
   await page.goto("/home");
   await expect(
-    page.getByRole("link", { name: "Search, or paste a playlist link" }),
+    page.getByRole("link", { name: "Search, or paste a link" }),
   ).toBeVisible();
 });
 

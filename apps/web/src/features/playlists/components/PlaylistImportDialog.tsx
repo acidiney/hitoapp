@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import Dialog from "../../../shared/ui/Dialog";
 import { pluginsApi } from "../../plugins/api/pluginsApi";
 import PlaylistImport from "./PlaylistImport";
+import { IMPORT_SUBJECTS } from "../model/importSubject";
+import type { ImportLinkKind } from "../model/playlistService";
 
 type Loaded = {
   connections: Schema<"PluginInstallation">[];
@@ -13,12 +15,14 @@ export default function PlaylistImportDialog({
   account,
   connections,
   names,
+  subject = "playlist",
   initialReference,
   onClose,
 }: {
   account: string;
   connections?: Schema<"PluginInstallation">[];
   names?: Record<string, string>;
+  subject?: ImportLinkKind;
   initialReference?: string;
   onClose: () => void;
 }) {
@@ -46,7 +50,7 @@ export default function PlaylistImportDialog({
   }, [account, isSupplied]);
   return (
     <Dialog
-      title="Import a playlist"
+      title={IMPORT_SUBJECTS[subject].title}
       className="dialog-import"
       onClose={onClose}
     >
@@ -56,6 +60,7 @@ export default function PlaylistImportDialog({
           account={account}
           connections={loaded.connections}
           names={loaded.names}
+          subject={subject}
           initialReference={initialReference}
           onCancel={onClose}
         />
