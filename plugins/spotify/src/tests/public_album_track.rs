@@ -429,9 +429,15 @@ async fn album_and_track_not_found_and_wrong_entity_fail_explicitly() {
         .build()
         .unwrap();
 
-    for reference in [
-        format!("spotify:album:{ALBUM_ID}"),
-        format!("spotify:track:{TRACK_ID}"),
+    for (reference, expected) in [
+        (
+            format!("spotify:album:{ALBUM_ID}"),
+            "Spotify does not serve this album to a public link, so it cannot be imported",
+        ),
+        (
+            format!("spotify:track:{TRACK_ID}"),
+            "Spotify does not serve this song to a public link, so it cannot be imported",
+        ),
     ] {
         let response = client
             .post(plugin.url.join("v1/playlists/detail").unwrap())
@@ -441,12 +447,7 @@ async fn album_and_track_not_found_and_wrong_entity_fail_explicitly() {
             .unwrap();
         assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
         let body = response.json::<Value>().await.unwrap();
-        assert!(
-            body["error"]
-                .as_str()
-                .unwrap()
-                .contains("cannot be imported")
-        );
+        assert_eq!(body["error"].as_str(), Some(expected));
     }
 
     for reference in [
@@ -564,4 +565,448 @@ async fn playlist_artwork_resolves_canonical_album_and_track_ids() {
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     }
     assert_eq!(calls.lock().unwrap().len(), before);
+}
+
+#[tokio::test]
+async fn album_handles_empty_tracks_subtitle_fallback_and_repeated_track_ids() {
+    let repeated_id = "0000000000000000000050";
+    let unique_id = "0000000000000000000051";
+    let empty_id = "0000000000000000000052";
+    let conflict_id = "0000000000000000000053";
+    let upstream = Server::start(Router::new().route(
+        "/embed/album/{id}",
+        get(move |Path(id): Path<String>| async move {
+            match id.as_str() {
+                s if s == empty_id => embed_html(album_entity(&id, json!([]))),
+                s if s == conflict_id => embed_html(album_entity(
+                    &id,
+                    json!([
+                        {
+                            "uri": format!("spotify:track:{repeated_id}"),
+                            "title": "Version A",
+                            "subtitle": "Artist",
+                            "duration": 100_000,
+                            "entityType": "track"
+                        },
+                        {
+                            "uri": format!("spotify:track:{repeated_id}"),
+                            "title": "Version B",
+                            "subtitle": "Artist",
+                            "duration": 100_000,
+                            "entityType": "track"
+                        }
+                    ]),
+                )),
+                _ => embed_html(album_entity(
+                    &id,
+                    json!([
+                        {
+                            "uri": "spotify:episode:0000000000000000000099",
+                            "title": "Intro episode",
+                            "subtitle": "Host",
+                            "duration": 10_000,
+                            "entityType": "episode"
+                        },
+                        {
+                            "uri": format!("spotify:track:{repeated_id}"),
+                            "title": "Repeated track",
+                            "subtitle": "   ",
+                            "duration": 150_000,
+                            "entityType": "track"
+                        },
+                        {
+                            "uri": format!("spotify:track:{unique_id}"),
+                            "title": "Unique track",
+                            "duration": 160_000,
+                            "entityType": "track"
+                        },
+                        {
+                            "uri": format!("spotify:track:{repeated_id}"),
+                            "title": "Repeated track",
+                            "subtitle": null,
+                            "duration": 150_000,
+                            "entityType": "track"
+                        }
+                    ]),
+                )),
+            }
+        }),
+    ))
+    .await;
+    let plugin = Server::start(
+        router(Config {
+            public_base: upstream.url.clone(),
+            query_endpoint: upstream.url.join("pathfinder/v2/query").unwrap(),
+        })
+        .unwrap(),
+    )
+    .await;
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(3))
+        .build()
+        .unwrap();
+
+    let empty = client
+        .post(plugin.url.join("v1/playlists/detail").unwrap())
+        .json(&json!({"kind": "reference", "reference": format!("spotify:album:{empty_id}")}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(empty.status(), StatusCode::OK);
+    let empty_album = empty.json::<ProviderPlaylist>().await.unwrap();
+    assert_eq!(empty_album.total_count, 0);
+    assert!(
+        read_page(&client, &plugin, &empty_album, None)
+            .await
+            .items
+            .is_empty()
+    );
+
+    let conflict = client
+        .post(plugin.url.join("v1/playlists/detail").unwrap())
+        .json(&json!({"kind": "reference", "reference": format!("spotify:album:{conflict_id}")}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(conflict.status(), StatusCode::BAD_GATEWAY);
+
+    let response = client
+        .post(plugin.url.join("v1/playlists/detail").unwrap())
+        .json(&json!({"kind": "reference", "reference": format!("spotify:album:{ALBUM_ID}")}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let album = response.json::<ProviderPlaylist>().await.unwrap();
+    assert_eq!(album.total_count, 4);
+    let page = read_page(&client, &plugin, &album, None).await;
+    assert!(matches!(
+        page.items[0].item,
+        ProviderPlaylistItem::Unknown {}
+    ));
+    let ProviderPlaylistItem::Recording { recording: first } = &page.items[1].item else {
+        panic!("Expected first repeated recording");
+    };
+    let ProviderPlaylistItem::Recording { recording: second } = &page.items[2].item else {
+        panic!("Expected unique recording");
+    };
+    let ProviderPlaylistItem::Recording { recording: third } = &page.items[3].item else {
+        panic!("Expected second repeated recording");
+    };
+    assert_eq!(first.artist, "Owned album artist");
+    assert_eq!(first.track_number, None);
+    assert_eq!(second.artist, "Owned album artist");
+    assert_eq!(second.track_number, Some(2));
+    assert_eq!(third.artist, "Owned album artist");
+    assert_eq!(third.track_number, None);
+    assert!(first == third);
+}
+
+#[tokio::test]
+async fn track_deduplicates_artist_urls_and_handles_more_than_sixteen_artists() {
+    let dup_id = "0000000000000000000060";
+    let many_id = "0000000000000000000061";
+    let upstream = Server::start(Router::new().route(
+        "/embed/track/{id}",
+        get(move |Path(id): Path<String>| async move {
+            let artists = if id == dup_id {
+                json!([
+                    {"name": "Main Artist", "uri": "spotify:artist:0000000000000000000001"},
+                    {"name": "Main Artist", "uri": "spotify:artist:0000000000000000000001"}
+                ])
+            } else {
+                json!((1..=17)
+                    .map(|n| json!({"name": format!("Artist {n}"), "uri": format!("spotify:artist:{n:022}")}))
+                    .collect::<Vec<_>>())
+            };
+            embed_html(track_entity(&id, "Fixture song", artists))
+        }),
+    ))
+    .await;
+    let plugin = Server::start(
+        router(Config {
+            public_base: upstream.url.clone(),
+            query_endpoint: upstream.url.join("pathfinder/v2/query").unwrap(),
+        })
+        .unwrap(),
+    )
+    .await;
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(3))
+        .build()
+        .unwrap();
+
+    let dup_res = client
+        .post(plugin.url.join("v1/playlists/detail").unwrap())
+        .json(&json!({"kind": "reference", "reference": format!("spotify:track:{dup_id}")}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(dup_res.status(), StatusCode::OK);
+    let dup_playlist = dup_res.json::<ProviderPlaylist>().await.unwrap();
+    let dup_page = read_page(&client, &plugin, &dup_playlist, None).await;
+    let ProviderPlaylistItem::Recording { recording: dup_rec } = &dup_page.items[0].item else {
+        panic!("Expected duplicate artist recording");
+    };
+    assert_eq!(
+        dup_rec.artist_urls,
+        ["https://open.spotify.com/artist/0000000000000000000001"]
+    );
+    assert!(dup_rec.artists.is_empty());
+
+    let many_res = client
+        .post(plugin.url.join("v1/playlists/detail").unwrap())
+        .json(&json!({"kind": "reference", "reference": format!("spotify:track:{many_id}")}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(many_res.status(), StatusCode::OK);
+    let many_playlist = many_res.json::<ProviderPlaylist>().await.unwrap();
+    let many_page = read_page(&client, &plugin, &many_playlist, None).await;
+    let ProviderPlaylistItem::Recording {
+        recording: many_rec,
+    } = &many_page.items[0].item
+    else {
+        panic!("Expected many-artist recording");
+    };
+    assert!(many_rec.artist_urls.is_empty());
+    assert!(many_rec.artists.is_empty());
+}
+
+#[tokio::test]
+async fn embed_deserialization_rejects_oversized_collections() {
+    let too_many_tracks = json!(vec![json!({}); hito_plugin_sdk::MAX_PLAYLIST_ITEMS + 1]);
+    let too_many_artists = json!(
+        (0..33)
+            .map(|i| json!({"name": format!("A{i}")}))
+            .collect::<Vec<_>>()
+    );
+    let upstream = Server::start(
+        Router::new()
+            .route(
+                "/embed/album/{id}",
+                get(move |Path(id): Path<String>| {
+                    let tracks = too_many_tracks.clone();
+                    async move { embed_html(album_entity(&id, tracks)) }
+                }),
+            )
+            .route(
+                "/embed/track/{id}",
+                get(move |Path(id): Path<String>| {
+                    let artists = too_many_artists.clone();
+                    async move { embed_html(track_entity(&id, "Too many", artists)) }
+                }),
+            ),
+    )
+    .await;
+    let plugin = Server::start(
+        router(Config {
+            public_base: upstream.url.clone(),
+            query_endpoint: upstream.url.join("pathfinder/v2/query").unwrap(),
+        })
+        .unwrap(),
+    )
+    .await;
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(3))
+        .build()
+        .unwrap();
+
+    for reference in [
+        format!("spotify:album:{ALBUM_ID}"),
+        format!("spotify:track:{TRACK_ID}"),
+    ] {
+        let response = client
+            .post(plugin.url.join("v1/playlists/detail").unwrap())
+            .json(&json!({"kind": "reference", "reference": reference}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+    }
+}
+
+#[tokio::test]
+async fn real_http_404_returns_404_for_album_and_track() {
+    let upstream = Server::start(Router::new().fallback(|| async { StatusCode::NOT_FOUND })).await;
+    let plugin = Server::start(
+        router(Config {
+            public_base: upstream.url.clone(),
+            query_endpoint: upstream.url.join("pathfinder/v2/query").unwrap(),
+        })
+        .unwrap(),
+    )
+    .await;
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(3))
+        .build()
+        .unwrap();
+    for reference in [
+        format!("spotify:album:{ALBUM_ID}"),
+        format!("spotify:track:{TRACK_ID}"),
+    ] {
+        let response = client
+            .post(plugin.url.join("v1/playlists/detail").unwrap())
+            .json(&json!({"kind": "reference", "reference": reference}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+}
+
+#[tokio::test]
+async fn identical_bare_ids_do_not_collide_across_playlist_album_and_track_caches() {
+    use super::public_fixture::{PLAYLIST_ID, owned_entry};
+    let shared_id = PLAYLIST_ID;
+    let fixture = super::public_fixture::Fixture::with_routes(
+        vec![owned_entry(0)],
+        Router::new()
+            .route(
+                "/embed/album/{id}",
+                get(|Path(id): Path<String>| async move {
+                    embed_html(album_entity(&id, json!([album_track(1, "Album song", "Album artist")])))
+                }),
+            )
+            .route(
+                "/embed/track/{id}",
+                get(|Path(id): Path<String>| async move {
+                    embed_html(track_entity(
+                        &id,
+                        "Standalone song",
+                        json!([{"name": "Track artist", "uri": "spotify:artist:0000000000000000000001"}]),
+                    ))
+                }),
+            ),
+    )
+    .await;
+    let plugin = Server::start(
+        router(Config {
+            public_base: fixture.server.url.clone(),
+            query_endpoint: fixture.server.url.join("pathfinder/v2/query").unwrap(),
+        })
+        .unwrap(),
+    )
+    .await;
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(3))
+        .build()
+        .unwrap();
+
+    let playlist = client
+        .post(plugin.url.join("v1/playlists/detail").unwrap())
+        .json(&json!({"kind": "reference", "reference": format!("spotify:playlist:{shared_id}")}))
+        .send()
+        .await
+        .unwrap()
+        .json::<ProviderPlaylist>()
+        .await
+        .unwrap();
+    let album = client
+        .post(plugin.url.join("v1/playlists/detail").unwrap())
+        .json(&json!({"kind": "reference", "reference": format!("spotify:album:{shared_id}")}))
+        .send()
+        .await
+        .unwrap()
+        .json::<ProviderPlaylist>()
+        .await
+        .unwrap();
+    let track = client
+        .post(plugin.url.join("v1/playlists/detail").unwrap())
+        .json(&json!({"kind": "reference", "reference": format!("spotify:track:{shared_id}")}))
+        .send()
+        .await
+        .unwrap()
+        .json::<ProviderPlaylist>()
+        .await
+        .unwrap();
+
+    assert_eq!(playlist.id, shared_id);
+    assert_eq!(album.id, format!("spotify:album:{shared_id}"));
+    assert_eq!(track.id, format!("spotify:track:{shared_id}"));
+    assert_eq!(
+        read_page(&client, &plugin, &playlist, None)
+            .await
+            .items
+            .len(),
+        1
+    );
+    let album_page = read_page(&client, &plugin, &album, None).await;
+    let track_page = read_page(&client, &plugin, &track, None).await;
+    let ProviderPlaylistItem::Recording { recording: album_r } = &album_page.items[0].item else {
+        panic!("Expected album recording");
+    };
+    let ProviderPlaylistItem::Recording { recording: track_r } = &track_page.items[0].item else {
+        panic!("Expected track recording");
+    };
+    assert_eq!(album_r.title, "Album song");
+    assert_eq!(track_r.title, "Standalone song");
+}
+
+#[tokio::test]
+async fn album_and_track_imports_do_not_log_titles_artists_or_references() {
+    let secret_title = "PRIVATE_EMBED_TITLE_MARKER";
+    let secret_artist = "PRIVATE_EMBED_ARTIST_MARKER";
+    let upstream = Server::start(Router::new().route(
+        "/embed/track/{id}",
+        get(move |Path(id): Path<String>| async move {
+            embed_html(track_entity(
+                &id,
+                secret_title,
+                json!([{"name": secret_artist, "uri": "spotify:artist:0000000000000000000001"}]),
+            ))
+        }),
+    ))
+    .await;
+    let app = router(Config {
+        public_base: upstream.url.clone(),
+        query_endpoint: upstream.url.join("pathfinder/v2/query").unwrap(),
+    })
+    .unwrap();
+    let captured = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let writer = LogBuffer(captured.clone());
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::TRACE)
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+    let plugin = Server::start(app).await;
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(3))
+        .build()
+        .unwrap();
+    let reference = format!("https://open.spotify.com/track/{TRACK_ID}?si=PRIVATE_QUERY_MARKER");
+    let response = client
+        .post(plugin.url.join("v1/playlists/detail").unwrap())
+        .json(&json!({"kind": "reference", "reference": reference}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let logs = String::from_utf8(captured.lock().unwrap().clone()).unwrap();
+    assert!(!logs.contains(secret_title));
+    assert!(!logs.contains(secret_artist));
+    assert!(!logs.contains("PRIVATE_QUERY_MARKER"));
+    assert!(!logs.contains(TRACK_ID));
+}
+
+#[derive(Clone)]
+struct LogBuffer(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for LogBuffer {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }

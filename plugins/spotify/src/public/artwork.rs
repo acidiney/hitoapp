@@ -75,30 +75,17 @@ fn resolve_artwork_request(request: ArtworkRequest) -> Result<ArtworkRequest, Er
         return Err(Error::InvalidArtworkRequest);
     }
     if request.entity == ArtworkEntity::Playlist {
-        if super::model::valid_id(&request.provider_id) {
-            return Ok(request);
-        }
-        if let Some(id) = request
-            .provider_id
-            .strip_prefix("spotify:album:")
-            .filter(|id| super::model::valid_id(id))
-        {
-            return Ok(ArtworkRequest {
-                entity: ArtworkEntity::Release,
-                provider_id: id.to_owned(),
-            });
-        }
-        if let Some(id) = request
-            .provider_id
-            .strip_prefix("spotify:track:")
-            .filter(|id| super::model::valid_id(id))
-        {
-            return Ok(ArtworkRequest {
-                entity: ArtworkEntity::Recording,
-                provider_id: id.to_owned(),
-            });
-        }
-        return Err(Error::InvalidArtworkRequest);
+        let resource = super::parse_canonical(&request.provider_id)
+            .map_err(|_| Error::InvalidArtworkRequest)?;
+        let entity = match resource.kind {
+            super::ResourceKind::Playlist => ArtworkEntity::Playlist,
+            super::ResourceKind::Album => ArtworkEntity::Release,
+            super::ResourceKind::Track => ArtworkEntity::Recording,
+        };
+        return Ok(ArtworkRequest {
+            entity,
+            provider_id: resource.id,
+        });
     }
     if !super::model::valid_id(&request.provider_id) {
         return Err(Error::InvalidArtworkRequest);

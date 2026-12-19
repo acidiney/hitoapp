@@ -127,6 +127,46 @@ pub(super) fn valid_digest(value: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
+struct CountingWriter(usize);
+
+impl Write for CountingWriter {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0 = self
+            .0
+            .checked_add(bytes.len())
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "overflow"))?;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+pub(super) fn base_bytes(id: &str, name: &str, item_count: usize) -> Result<usize, Error> {
+    id.len()
+        .checked_add(64 + "Spotify".len() + 1024 + std::mem::size_of::<Snapshot>())
+        .and_then(|size| size.checked_add(name.len()))
+        .and_then(|size| {
+            size.checked_add(item_count.checked_mul(std::mem::size_of::<ProviderPlaylistEntry>())?)
+        })
+        .filter(|size| *size <= MAX_NORMALIZED_BYTES)
+        .ok_or(Error::InvalidResponse)
+}
+
+pub(super) fn charge(current: usize, added: usize) -> Result<usize, Error> {
+    current
+        .checked_add(added)
+        .filter(|size| *size <= MAX_NORMALIZED_BYTES)
+        .ok_or(Error::InvalidResponse)
+}
+
+pub(super) fn encoded_len(entry: &ProviderPlaylistEntry) -> Result<usize, Error> {
+    let mut writer = CountingWriter(0);
+    serde_json::to_writer(&mut writer, entry).map_err(|_| Error::InvalidResponse)?;
+    Ok(writer.0)
+}
+
 struct HashWriter(Sha256);
 
 impl Write for HashWriter {

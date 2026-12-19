@@ -58,8 +58,20 @@ impl Client {
         let _permit = self.slots.try_acquire().map_err(|_| Error::Busy)?;
         let snapshot = match resource.kind {
             ResourceKind::Playlist => self.fetch_playlist(&resource.id).await?,
-            ResourceKind::Album => self.fetch_embed(resource.kind, &resource.id).await?,
-            ResourceKind::Track => self.fetch_embed(resource.kind, &resource.id).await?,
+            ResourceKind::Album => {
+                let bootstrap = self
+                    .transport
+                    .bootstrap(ResourceKind::Album, &resource.id)
+                    .await?;
+                embed::read_album(&bootstrap, &resource.id)?
+            }
+            ResourceKind::Track => {
+                let bootstrap = self
+                    .transport
+                    .bootstrap(ResourceKind::Track, &resource.id)
+                    .await?;
+                embed::read_track(&bootstrap, &resource.id)?
+            }
         };
         let playlist = snapshot.playlist.clone();
         self.cache.insert(snapshot)?;
@@ -82,15 +94,6 @@ impl Client {
         self.cache.page(request)
     }
 
-    async fn fetch_embed(&self, kind: ResourceKind, id: &str) -> Result<Snapshot, Error> {
-        let bootstrap = self.transport.bootstrap(kind, id).await?;
-        match kind {
-            ResourceKind::Album => embed::read_album(&bootstrap, id),
-            ResourceKind::Track => embed::read_track(&bootstrap, id),
-            ResourceKind::Playlist => Err(Error::InvalidRequest),
-        }
-    }
-
     async fn fetch_playlist(&self, id: &str) -> Result<Snapshot, Error> {
         let bootstrap = self.transport.bootstrap(ResourceKind::Playlist, id).await?;
         let session = session::read(&bootstrap)?;
@@ -99,8 +102,7 @@ impl Client {
         let mut name = None;
         let mut total = None;
         let mut items = Vec::new();
-        let mut normalized_bytes =
-            id.len() + 64 + "Spotify".len() + 1024 + std::mem::size_of::<Snapshot>();
+        let mut normalized_bytes = 0;
         for page_number in 0..100 {
             session.validate_expiration()?;
             let bytes = self.transport.page(id, &session.token, offset).await?;
@@ -114,26 +116,14 @@ impl Client {
                 return Err(Error::InvalidResponse);
             }
             if name.is_none() {
-                normalized_bytes = normalized_bytes
-                    .checked_add(page.name.len())
-                    .and_then(|size| {
-                        size.checked_add(
-                            page.total
-                                * std::mem::size_of::<hito_plugin_sdk::ProviderPlaylistEntry>(),
-                        )
-                    })
-                    .filter(|size| *size <= snapshot::MAX_NORMALIZED_BYTES)
-                    .ok_or(Error::InvalidResponse)?;
+                normalized_bytes = snapshot::base_bytes(id, &page.name, page.total)?;
                 items.reserve_exact(page.total);
                 name = Some(page.name);
                 total = Some(page.total);
             }
             for entry in page.items {
-                let encoded = serde_json::to_vec(&entry).map_err(|_| Error::InvalidResponse)?;
-                normalized_bytes = normalized_bytes
-                    .checked_add(encoded.len())
-                    .filter(|size| *size <= snapshot::MAX_NORMALIZED_BYTES)
-                    .ok_or(Error::InvalidResponse)?;
+                normalized_bytes =
+                    snapshot::charge(normalized_bytes, snapshot::encoded_len(&entry)?)?;
                 items.push(entry);
             }
             tracing::debug!(

@@ -54,7 +54,7 @@ Some known limits:
 
 - **YouTube** may refuse to hand over audio when the plugin runs on a hosted server or VPS. Search and track details still work. Hito then plays from your other sources, or tells you no source was found. On a home connection, audio has worked in tests, but YouTube can change this at any time.
 - **Debrid plugins** play only the recordings the operator lists for them. They don't search your debrid account.
-- **Spotify** reads public playlist, album and song pages. Private playlists can't be imported.
+- **Spotify** reads public playlist, album and song pages. Song imports create a one-track playlist without album metadata. Private playlists can't be imported.
 
 ## Choose which source plays first
 
