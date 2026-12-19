@@ -126,6 +126,40 @@ pub(crate) async fn publish(
     .await?;
     let observation_id =
         evidence::observe(tx, &binding, provider, release_id.as_deref(), details).await?;
+    if owns_metadata {
+        let existing: (Option<String>, Option<String>, bool, bool) = sqlx::query_as(
+            "SELECT r.metadata_observation_id, r.release_id,
+                EXISTS(SELECT 1 FROM recording_credit_observations WHERE observation_id = r.metadata_observation_id),
+                EXISTS(SELECT 1 FROM recording_artist_url_observations WHERE observation_id = r.metadata_observation_id)
+             FROM recordings r WHERE r.id = ? AND r.metadata_binding_id = ?",
+        )
+        .bind(&binding.recording_id)
+        .bind(&binding.id)
+        .fetch_one(&mut **tx)
+        .await?;
+        if let (
+            Some(existing_observation_id),
+            existing_release_id,
+            existing_has_credits,
+            existing_has_urls,
+        ) = existing
+        {
+            let incoming_has_credits = !details.artists.is_empty();
+            let incoming_has_urls = !details.artist_urls.is_empty();
+            let downgrades_release = existing_release_id.is_some() && release_id.is_none();
+            let downgrades_credits_or_urls = existing_release_id.is_some() == release_id.is_some()
+                && ((existing_has_credits && !incoming_has_credits)
+                    || (existing_has_urls && !incoming_has_urls));
+            if downgrades_release || downgrades_credits_or_urls {
+                return Ok(ProviderMetadata {
+                    recording_id: binding.recording_id.clone(),
+                    binding,
+                    release_id: existing_release_id,
+                    observation_id: existing_observation_id,
+                });
+            }
+        }
+    }
     sqlx::query("UPDATE recordings SET release_id = ?, title = ?, artist = ?, duration_ms = ?, metadata_observation_id = ? WHERE id = ? AND metadata_binding_id = ?")
         .bind(&release_id).bind(&details.title).bind(&details.artist).bind(details.duration_ms.unwrap_or(0) as i64)
         .bind(&observation_id).bind(&binding.recording_id).bind(&binding.id).execute(&mut **tx).await?;

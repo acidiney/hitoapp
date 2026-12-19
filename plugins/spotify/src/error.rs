@@ -14,6 +14,10 @@ pub(crate) enum Error {
         "Spotify does not serve this playlist to a public link. Private playlists and personal mixes such as Discover Weekly need your Spotify account and cannot be imported"
     )]
     NotPublic,
+    #[error("Spotify does not serve this album to a public link, so it cannot be imported")]
+    AlbumNotPublic,
+    #[error("Spotify does not serve this song to a public link, so it cannot be imported")]
+    TrackNotPublic,
     #[error("The Spotify playlist was not found")]
     NotFound,
     #[error("This playlist snapshot is no longer available. Import the playlist again")]
@@ -43,7 +47,9 @@ impl Error {
         match self {
             Self::InvalidRequest => Self::InvalidArtworkRequest,
             Self::InvalidResponse => Self::InvalidArtworkResponse,
-            Self::NotFound | Self::NotPublic => Self::ArtworkNotFound,
+            Self::NotFound | Self::NotPublic | Self::AlbumNotPublic | Self::TrackNotPublic => {
+                Self::ArtworkNotFound
+            }
             Self::PublicAccessDenied => Self::ArtworkAccessDenied,
             Self::Deadline => Self::ArtworkDeadline,
             other => other,
@@ -57,7 +63,9 @@ impl IntoResponse for Error {
             Self::InvalidRequest | Self::InvalidArtworkRequest => StatusCode::BAD_REQUEST,
             Self::PublicAccessDenied | Self::ArtworkAccessDenied => StatusCode::FORBIDDEN,
             Self::NotFound | Self::ArtworkNotFound => StatusCode::NOT_FOUND,
-            Self::NotPublic => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::NotPublic | Self::AlbumNotPublic | Self::TrackNotPublic => {
+                StatusCode::UNPROCESSABLE_ENTITY
+            }
             Self::SnapshotUnavailable => StatusCode::GONE,
             Self::Busy | Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
             Self::InvalidResponse | Self::InvalidArtworkResponse => StatusCode::BAD_GATEWAY,

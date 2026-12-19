@@ -94,19 +94,72 @@ async fn noncanonical_playlist_references_are_rejected_without_an_upstream_reque
 }
 
 #[test]
-fn shared_playlist_links_from_localized_pages_and_the_app_resolve_to_the_playlist() {
+fn shared_playlist_album_and_track_links_resolve_to_their_resource_kind() {
+    use crate::public::{ResourceKind, ResourceRef};
     let id = "37i9dQZF1DXcBWIGoYBM5M";
-    for reference in [
-        format!("https://open.spotify.com/playlist/{id}"),
-        format!("https://open.spotify.com/playlist/{id}?si=a1b2c3d4e5f6"),
-        format!("https://open.spotify.com/intl-pt/playlist/{id}"),
-        format!("https://open.spotify.com/intl-pt/playlist/{id}?si=a1b2c3d4e5f6"),
-        format!("https://open.spotify.com/intl-pt-br/playlist/{id}"),
-        format!("spotify:playlist:{id}"),
+    for (reference, kind) in [
+        (
+            format!("https://open.spotify.com/playlist/{id}"),
+            ResourceKind::Playlist,
+        ),
+        (
+            format!("https://open.spotify.com/playlist/{id}?si=a1b2c3d4e5f6"),
+            ResourceKind::Playlist,
+        ),
+        (
+            format!("https://open.spotify.com/intl-pt/playlist/{id}"),
+            ResourceKind::Playlist,
+        ),
+        (
+            format!("https://open.spotify.com/intl-pt/playlist/{id}?si=a1b2c3d4e5f6"),
+            ResourceKind::Playlist,
+        ),
+        (
+            format!("https://open.spotify.com/intl-pt-br/playlist/{id}"),
+            ResourceKind::Playlist,
+        ),
+        (format!("spotify:playlist:{id}"), ResourceKind::Playlist),
+        (
+            format!("https://open.spotify.com/album/{id}"),
+            ResourceKind::Album,
+        ),
+        (
+            format!("https://open.spotify.com/album/{id}?si=a1b2c3d4e5f6"),
+            ResourceKind::Album,
+        ),
+        (
+            format!("https://open.spotify.com/intl-pt/album/{id}"),
+            ResourceKind::Album,
+        ),
+        (
+            format!("https://open.spotify.com/intl-pt-br/album/{id}?si=a1b2c3d4e5f6"),
+            ResourceKind::Album,
+        ),
+        (format!("spotify:album:{id}"), ResourceKind::Album),
+        (
+            format!("https://open.spotify.com/track/{id}"),
+            ResourceKind::Track,
+        ),
+        (
+            format!("https://open.spotify.com/track/{id}?si=a1b2c3d4e5f6"),
+            ResourceKind::Track,
+        ),
+        (
+            format!("https://open.spotify.com/intl-pt/track/{id}"),
+            ResourceKind::Track,
+        ),
+        (
+            format!("https://open.spotify.com/intl-pt-br/track/{id}?si=a1b2c3d4e5f6"),
+            ResourceKind::Track,
+        ),
+        (format!("spotify:track:{id}"), ResourceKind::Track),
     ] {
         assert_eq!(
-            crate::public::reference_id(&reference).as_deref().ok(),
-            Some(id),
+            crate::public::parse_reference(&reference).ok(),
+            Some(ResourceRef {
+                kind,
+                id: id.to_owned(),
+            }),
             "{reference}"
         );
     }
@@ -115,12 +168,42 @@ fn shared_playlist_links_from_localized_pages_and_the_app_resolve_to_the_playlis
         format!("https://open.spotify.com/intl-PT/playlist/{id}"),
         format!("https://open.spotify.com/intl-pt/x/playlist/{id}"),
         format!("https://open.spotify.com/intl-toolongcode/playlist/{id}"),
+        format!("https://open.spotify.com/intl-/album/{id}"),
+        format!("https://open.spotify.com/intl-PT/track/{id}"),
+        format!("https://open.spotify.com/intl-pt/x/album/{id}"),
+        format!("https://open.spotify.com/artist/{id}"),
+        format!("https://open.spotify.com/episode/{id}"),
         format!("spotify:playlist:{id}:extra"),
-        format!("spotify:album:{id}"),
+        format!("spotify:album:{id}:extra"),
+        format!("spotify:track:{id}:extra"),
+        format!("spotify:artist:{id}"),
     ] {
         assert!(
-            crate::public::reference_id(&reference).is_err(),
+            crate::public::parse_reference(&reference).is_err(),
             "{reference}"
         );
     }
+    assert_eq!(
+        crate::public::parse_canonical(id).ok(),
+        Some(ResourceRef {
+            kind: ResourceKind::Playlist,
+            id: id.to_owned(),
+        })
+    );
+    assert_eq!(
+        crate::public::parse_canonical(&format!("spotify:album:{id}")).ok(),
+        Some(ResourceRef {
+            kind: ResourceKind::Album,
+            id: id.to_owned(),
+        })
+    );
+    assert_eq!(
+        crate::public::parse_canonical(&format!("spotify:track:{id}")).ok(),
+        Some(ResourceRef {
+            kind: ResourceKind::Track,
+            id: id.to_owned(),
+        })
+    );
+    assert!(crate::public::parse_canonical(&format!("spotify:playlist:{id}")).is_err());
+    assert!(crate::public::parse_canonical("short").is_err());
 }
