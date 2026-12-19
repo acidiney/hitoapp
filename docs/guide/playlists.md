@@ -39,6 +39,10 @@ Hito copies the track list and order. It doesn't copy audio. The playlist must b
 
 You can do both with the same link. Each becomes its own playlist.
 
+### Albums and songs from a link
+
+If the plugin reads album or song links, such as the Spotify plugin, you can import those too. Open **Albums** and select **Import from a link**, or paste the link into search and select **Open** on the album or song link hint. Hito adds the album or song as a playlist and opens it. **Copy** is chosen for you, because an album rarely changes.
+
 ## Keep a followed playlist up to date
 
 A followed playlist shows **Followed playlist.** with when it was last checked and when the next check is due.

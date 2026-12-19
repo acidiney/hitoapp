@@ -44,7 +44,7 @@ beforeEach(() => {
 });
 
 function field() {
-  return screen.getByPlaceholderText("Search, or paste a playlist link");
+  return screen.getByPlaceholderText("Search, or paste a link");
 }
 
 test("a pasted playlist link is recognised before Enter and offers to open the import dialog", () => {
@@ -78,6 +78,47 @@ test("Enter on a playlist link opens the import dialog with the link filled in i
   });
   expect((input as HTMLInputElement).value).toBe(link);
   expect(onSubmit).not.toHaveBeenCalled();
+});
+
+test("a pasted album link is recognised and opens an album import that copies by default", async () => {
+  const onSubmit = vi.fn();
+  const link = "https://open.spotify.com/album/1A2b3C";
+  render(
+    createElement(SearchBar, { value: link, onChange: vi.fn(), onSubmit }),
+  );
+  const hint = screen.getByRole("status");
+  expect(within(hint).getByText("Spotify album link")).toBeTruthy();
+  expect(within(hint).getByText("Import it as a playlist")).toBeTruthy();
+  fireEvent.submit(field().closest("form") as HTMLFormElement);
+  const dialog = await screen.findByRole("dialog", { name: "Import an album" });
+  const input = await within(dialog).findByRole("textbox", {
+    name: "Album link or identifier",
+  });
+  expect((input as HTMLInputElement).value).toBe(link);
+  expect(
+    within(dialog).getByText(
+      "Album link recognised. Hito adds it to your playlists.",
+    ),
+  ).toBeTruthy();
+  expect(
+    (within(dialog).getByRole("radio", { name: /^Copy/ }) as HTMLInputElement)
+      .checked,
+  ).toBe(true);
+  expect(within(dialog).getByRole("button", { name: "Import a copy" }));
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
+test("a pasted song link is recognised as a song", () => {
+  render(
+    createElement(SearchBar, {
+      value: "https://open.spotify.com/track/1A2b3C",
+      onChange: vi.fn(),
+      onSubmit: vi.fn(),
+    }),
+  );
+  const hint = screen.getByRole("status");
+  expect(within(hint).getByText("Spotify song link")).toBeTruthy();
+  expect(within(hint).getByText("Import it as a playlist")).toBeTruthy();
 });
 
 test("Enter on ordinary words still searches", () => {

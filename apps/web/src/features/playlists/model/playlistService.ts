@@ -58,12 +58,16 @@ export function inferPlaylistService(
   return { provider: null, recognised: false, ambiguous: providers.length > 1 };
 }
 
-export function looksLikePlaylistLink(reference: string): boolean {
+export type ImportLinkKind = "playlist" | "album" | "song";
+
+export function importLinkKind(reference: string): ImportLinkKind | null {
   const text = reference.trim();
-  if (/\s/.test(text) || text.length < 8) return false;
-  return (
-    serviceKeyword(text) !== null && /playlist|[?&]list=|^spotify:/i.test(text)
-  );
+  if (/\s/.test(text) || text.length < 8 || serviceKeyword(text) === null)
+    return null;
+  if (/[/:]album[/:]/i.test(text)) return "album";
+  if (/[/:]track[/:]/i.test(text)) return "song";
+  if (/playlist|[?&]list=|^spotify:/i.test(text)) return "playlist";
+  return null;
 }
 
 export function playlistLinkService(reference: string): string {

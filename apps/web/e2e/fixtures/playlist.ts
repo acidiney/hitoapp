@@ -10,6 +10,7 @@ export async function playlistFixture() {
   const token = `playlist-private-bearer-${unique}`;
   const reference = `https://provider.invalid/private-playlist/${unique}`;
   const secondReference = `${reference}/another-copy`;
+  const albumReference = `https://open.spotify.com/album/${unique.replaceAll("-", "").slice(0, 22)}`;
   const manifest = {
     id: "org.hito.browser.playlist-fixture",
     name: `${prefix} provider`,
@@ -115,7 +116,8 @@ export async function playlistFixture() {
           (body.kind === "reference" &&
             "reference" in body &&
             (body.reference === reference ||
-              body.reference === secondReference)) ||
+              body.reference === secondReference ||
+              body.reference === albumReference)) ||
           (body.kind === "canonical" &&
             "playlist_id" in body &&
             body.playlist_id === detail.id)
@@ -162,6 +164,7 @@ export async function playlistFixture() {
     token,
     reference,
     secondReference,
+    albumReference,
     manifest,
     recording,
     detail,

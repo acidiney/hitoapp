@@ -5,7 +5,10 @@ import { SHELL_SEARCH_ID } from "../../../app/searchShortcut";
 import PlaylistLinkImport, {
   PlaylistLinkHint,
 } from "../../playlists/components/PlaylistLinkImport";
-import { looksLikePlaylistLink } from "../../playlists/model/playlistService";
+import {
+  importLinkKind,
+  type ImportLinkKind,
+} from "../../playlists/model/playlistService";
 
 export default function SearchBar({
   value,
@@ -16,8 +19,11 @@ export default function SearchBar({
   onChange: (value: string) => void;
   onSubmit: (value: string) => void;
 }) {
-  const [linkDialog, setLinkDialog] = useState<string | null>(null);
-  const playlistLink = looksLikePlaylistLink(value);
+  const [linkDialog, setLinkDialog] = useState<{
+    link: string;
+    kind: ImportLinkKind;
+  } | null>(null);
+  const linkKind = importLinkKind(value);
   return (
     <>
       <form
@@ -25,7 +31,7 @@ export default function SearchBar({
         role="search"
         onSubmit={(event) => {
           event.preventDefault();
-          if (playlistLink) setLinkDialog(value.trim());
+          if (linkKind) setLinkDialog({ link: value.trim(), kind: linkKind });
           else onSubmit(value);
         }}
       >
@@ -35,17 +41,18 @@ export default function SearchBar({
           <input
             id={SHELL_SEARCH_ID}
             type="search"
-            placeholder="Search, or paste a playlist link"
+            placeholder="Search, or paste a link"
             value={value}
             maxLength={512}
             autoComplete="off"
             onChange={(event) => onChange(event.target.value)}
           />
         </label>
-        {playlistLink && (
+        {linkKind && (
           <PlaylistLinkHint
             link={value}
-            onOpen={() => setLinkDialog(value.trim())}
+            kind={linkKind}
+            onOpen={() => setLinkDialog({ link: value.trim(), kind: linkKind })}
           />
         )}
         {value && (
@@ -61,7 +68,8 @@ export default function SearchBar({
       </form>
       {linkDialog !== null && (
         <PlaylistLinkImport
-          link={linkDialog}
+          link={linkDialog.link}
+          kind={linkDialog.kind}
           onClose={() => setLinkDialog(null)}
         />
       )}

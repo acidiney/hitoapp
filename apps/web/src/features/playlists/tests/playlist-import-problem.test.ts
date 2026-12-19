@@ -1,9 +1,6 @@
 import { expect, test } from "vitest";
 import { importProblem } from "../model/importProblem";
-import {
-  looksLikePlaylistLink,
-  playlistLinkService,
-} from "../model/playlistService";
+import { importLinkKind, playlistLinkService } from "../model/playlistService";
 
 test("a missing answer never claims the playlist was or was not saved", () => {
   const problem = importProblem(undefined, "Spotify", "raw", true);
@@ -47,17 +44,25 @@ test("any other failure shows the server's own sentence", () => {
   });
 });
 
-test("only playlist links from known services open the import dialog", () => {
+test("playlist, album and song links from known services open the import dialog", () => {
+  expect(importLinkKind("https://open.spotify.com/playlist/37i9dQ")).toBe(
+    "playlist",
+  );
+  expect(importLinkKind("https://music.youtube.com/playlist?list=PL1")).toBe(
+    "playlist",
+  );
+  expect(importLinkKind("spotify:playlist:37i9dQ")).toBe("playlist");
+  expect(importLinkKind("https://open.spotify.com/album/1A2b3C")).toBe("album");
   expect(
-    looksLikePlaylistLink("https://open.spotify.com/playlist/37i9dQ"),
-  ).toBe(true);
-  expect(
-    looksLikePlaylistLink("https://music.youtube.com/playlist?list=PL1"),
-  ).toBe(true);
-  expect(looksLikePlaylistLink("spotify:playlist:37i9dQ")).toBe(true);
-  expect(looksLikePlaylistLink("https://open.spotify.com/album/1")).toBe(false);
-  expect(looksLikePlaylistLink("stromae")).toBe(false);
-  expect(looksLikePlaylistLink("a playlist of mine")).toBe(false);
+    importLinkKind("https://open.spotify.com/intl-pt/album/1A2b3C?si=x"),
+  ).toBe("album");
+  expect(importLinkKind("spotify:album:1A2b3C")).toBe("album");
+  expect(importLinkKind("https://open.spotify.com/track/1A2b3C")).toBe("song");
+  expect(importLinkKind("spotify:track:1A2b3C")).toBe("song");
+  expect(importLinkKind("https://open.spotify.com/artist/1A2b3C")).toBeNull();
+  expect(importLinkKind("https://www.youtube.com/watch?v=abc")).toBeNull();
+  expect(importLinkKind("stromae")).toBeNull();
+  expect(importLinkKind("a playlist of mine")).toBeNull();
   expect(playlistLinkService("https://open.spotify.com/playlist/1")).toBe(
     "Spotify",
   );

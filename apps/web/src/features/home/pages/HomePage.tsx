@@ -30,7 +30,7 @@ export default function HomePage({
       </header>
       <Link href="/search" className="home-search">
         <Search size={18} aria-hidden="true" />
-        Search, or paste a playlist link
+        Search, or paste a link
       </Link>
       {empty ? (
         <HomeEmpty admin={user.admin} />
