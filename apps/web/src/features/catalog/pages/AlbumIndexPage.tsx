@@ -1,4 +1,6 @@
 import type { Schema } from "../../../shared/schema";
+import { useState } from "react";
+import { Link2 } from "lucide-react";
 
 import LibraryHeading from "../../../app/LibraryHeading";
 import AlbumGrid from "../components/AlbumGrid";
@@ -7,6 +9,12 @@ import LoadMore from "../../../shared/ui/LoadMore";
 import { useInfinitePage } from "../../../shared/hooks/useInfinitePage";
 import { albumListApi } from "../api/albumListApi";
 import SortControl from "../../../shared/ui/SortControl";
+import Button from "../../../shared/ui/Button";
+import {
+  PHONE_QUERY,
+  useMediaQuery,
+} from "../../../shared/hooks/useMediaQuery";
+import PlaylistImportDialog from "../../playlists/components/PlaylistImportDialog";
 import {
   ALBUM_SORTS,
   useCatalogSort,
@@ -18,6 +26,8 @@ export default function AlbumIndexPage({
   query,
 }: Schema<"AlbumIndexPageProps">) {
   const order = useCatalogSort("/albums", ALBUM_SORTS);
+  const [importing, setImporting] = useState(false);
+  const phone = useMediaQuery(PHONE_QUERY);
   const loaded = useInfinitePage({
     memory: "albums",
     scope: JSON.stringify({ query, sort: order.sort }),
@@ -32,7 +42,19 @@ export default function AlbumIndexPage({
   });
   return (
     <>
-      <LibraryHeading path="/albums" title="Albums" />
+      <LibraryHeading path="/albums" title="Albums">
+        <div className="library-heading-actions">
+          <Button
+            className={phone ? "icon-only" : undefined}
+            aria-haspopup="dialog"
+            aria-label={phone ? "Import from a link" : undefined}
+            onClick={() => setImporting(true)}
+          >
+            <Link2 size={phone ? 18 : 17} aria-hidden="true" />
+            {!phone && "Import from a link"}
+          </Button>
+        </div>
+      </LibraryHeading>
       <div className="library-filters">
         <SortControl
           options={order.options}
@@ -59,6 +81,13 @@ export default function AlbumIndexPage({
         noun="albums"
         onLoad={() => void loaded.loadMore()}
       />
+      {importing && (
+        <PlaylistImportDialog
+          account={user.id}
+          subject="album"
+          onClose={() => setImporting(false)}
+        />
+      )}
     </>
   );
 }
