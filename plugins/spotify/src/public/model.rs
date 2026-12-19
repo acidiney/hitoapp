@@ -66,7 +66,7 @@ enum ContentItem {
 struct Track {
     uri: String,
     name: String,
-    artists: Artists,
+    artists: TrackArtists,
     duration: Duration,
     album_of_track: Option<Album>,
     disc_number: Option<u32>,
@@ -80,18 +80,24 @@ struct Album {
 }
 
 #[derive(Deserialize)]
-struct Artists {
-    items: Vec<Artist>,
+struct TrackArtists {
+    items: Vec<PlaylistArtist>,
 }
 
 #[derive(Deserialize)]
-struct Artist {
+struct PlaylistArtist {
     uri: Option<serde_json::Value>,
     profile: Profile,
 }
 
 #[derive(Deserialize)]
 struct Profile {
+    name: String,
+}
+
+#[derive(Deserialize)]
+pub(super) struct Artist {
+    uri: Option<serde_json::Value>,
     name: String,
 }
 
@@ -114,9 +120,7 @@ pub(super) fn read(bytes: &[u8], id: &str) -> Result<Page, Error> {
     if response.errors.is_some_and(|errors| !errors.is_empty())
         || playlist.kind != "Playlist"
         || playlist.uri != format!("spotify:playlist:{id}")
-        || playlist.name.trim().is_empty()
-        || playlist.name.len() > 256
-        || playlist.name.chars().any(char::is_control)
+        || !valid_name(&playlist.name)
         || playlist.content.items.len() > 100
     {
         return Err(Error::InvalidResponse);
@@ -147,43 +151,16 @@ fn normalize(track: Track) -> Result<ProviderPlaylistEntry, Error> {
         .strip_prefix("spotify:track:")
         .filter(|id| valid_id(id))
         .ok_or(Error::InvalidResponse)?;
-    if track.artists.items.is_empty() || track.artists.items.len() > 32 {
-        return Err(Error::InvalidResponse);
-    }
-    let pages: Option<Vec<String>> = track
-        .artists
-        .items
-        .iter()
-        .map(|artist| {
-            artist
-                .uri
-                .as_ref()?
-                .as_str()?
-                .strip_prefix("spotify:artist:")
-                .filter(|id| valid_id(id))
-                .map(|id| format!("https://open.spotify.com/artist/{id}"))
-        })
-        .collect();
-    let credited: Vec<Credited> = track
+    let raw_artists = track
         .artists
         .items
         .into_iter()
-        .map(|artist| Credited {
-            id: artist
-                .uri
-                .as_ref()
-                .and_then(|uri| uri.as_str()?.strip_prefix("spotify:artist:"))
-                .filter(|id| valid_id(id))
-                .map(str::to_owned),
+        .map(|artist| Artist {
+            uri: artist.uri,
             name: artist.profile.name,
         })
         .collect();
-    let artist = credited
-        .iter()
-        .map(|artist| artist.name.as_str())
-        .collect::<Vec<_>>()
-        .join(", ");
-    let artists = credited_artists(&credited, &track.name);
+    let (artist, artists, artist_urls) = normalize_artists(raw_artists, &track.name)?;
     let release = if let Some(album) = track.album_of_track {
         let id = album
             .uri
@@ -200,9 +177,7 @@ fn normalize(track: Track) -> Result<ProviderPlaylistEntry, Error> {
     };
     let mut recording = ProviderRecording {
         isrc: None,
-        artist_urls: pages
-            .filter(|pages| pages.len() <= MAX_ARTIST_URLS)
-            .unwrap_or_default(),
+        artist_urls,
         artists,
         id: id.to_owned(),
         title: track.name,
@@ -224,6 +199,53 @@ fn normalize(track: Track) -> Result<ProviderPlaylistEntry, Error> {
             recording: Box::new(recording),
         },
     })
+}
+
+pub(super) fn normalize_artists(
+    items: Vec<Artist>,
+    title: &str,
+) -> Result<(String, Vec<hito_plugin_sdk::CreditedArtist>, Vec<String>), Error> {
+    if items.is_empty() || items.len() > 32 {
+        return Err(Error::InvalidResponse);
+    }
+    let pages: Option<Vec<String>> = items
+        .iter()
+        .map(|artist| {
+            artist
+                .uri
+                .as_ref()?
+                .as_str()?
+                .strip_prefix("spotify:artist:")
+                .filter(|id| valid_id(id))
+                .map(|id| format!("https://open.spotify.com/artist/{id}"))
+        })
+        .collect();
+    let credited: Vec<Credited> = items
+        .into_iter()
+        .map(|artist| Credited {
+            id: artist
+                .uri
+                .as_ref()
+                .and_then(|uri| uri.as_str()?.strip_prefix("spotify:artist:"))
+                .filter(|id| valid_id(id))
+                .map(str::to_owned),
+            name: artist.name,
+        })
+        .collect();
+    let artist = credited
+        .iter()
+        .map(|artist| artist.name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let artists = credited_artists(&credited, title);
+    let artist_urls = pages
+        .filter(|pages| pages.len() <= MAX_ARTIST_URLS)
+        .unwrap_or_default();
+    Ok((artist, artists, artist_urls))
+}
+
+pub(super) fn valid_name(name: &str) -> bool {
+    !name.trim().is_empty() && name.len() <= 256 && !name.chars().any(char::is_control)
 }
 
 pub(super) fn valid_id(id: &str) -> bool {

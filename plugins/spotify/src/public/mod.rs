@@ -1,9 +1,23 @@
 mod artwork;
 mod credits;
+mod embed;
 mod model;
 mod session;
 mod snapshot;
 mod transport;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ResourceKind {
+    Playlist,
+    Album,
+    Track,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ResourceRef {
+    pub kind: ResourceKind,
+    pub id: String,
+}
 
 use crate::{Config, InitError, error::Error};
 use hito_plugin_sdk::{
@@ -37,19 +51,21 @@ impl Client {
         request: PlaylistDetailRequest,
     ) -> Result<ProviderPlaylist, Error> {
         request.validate().map_err(|_| Error::InvalidRequest)?;
-        let id = match request {
-            PlaylistDetailRequest::Canonical { playlist_id } => playlist_id,
-            PlaylistDetailRequest::Reference { reference } => reference_id(&reference)?,
+        let resource = match request {
+            PlaylistDetailRequest::Canonical { playlist_id } => parse_canonical(&playlist_id)?,
+            PlaylistDetailRequest::Reference { reference } => parse_reference(&reference)?,
         };
-        if !model::valid_id(&id) {
-            return Err(Error::InvalidRequest);
-        }
         let _permit = self.slots.try_acquire().map_err(|_| Error::Busy)?;
-        let snapshot = self.fetch(&id).await?;
+        let snapshot = match resource.kind {
+            ResourceKind::Playlist => self.fetch_playlist(&resource.id).await?,
+            ResourceKind::Album => self.fetch_embed(resource.kind, &resource.id).await?,
+            ResourceKind::Track => self.fetch_embed(resource.kind, &resource.id).await?,
+        };
         let playlist = snapshot.playlist.clone();
         self.cache.insert(snapshot)?;
         tracing::debug!(
             event = "spotify_playlist_normalized",
+            kind = ?resource.kind,
             outcome = "ready",
             item_count = playlist.total_count
         );
@@ -58,15 +74,25 @@ impl Client {
 
     pub(crate) fn items(&self, request: PlaylistItemsRequest) -> Result<PlaylistPage, Error> {
         request.validate().map_err(|_| Error::InvalidRequest)?;
-        if !model::valid_id(&request.playlist_id) || !snapshot::valid_digest(&request.snapshot) {
+        parse_canonical(&request.playlist_id)?;
+        if !snapshot::valid_digest(&request.snapshot) {
             return Err(Error::InvalidRequest);
         }
         let _permit = self.slots.try_acquire().map_err(|_| Error::Busy)?;
         self.cache.page(request)
     }
 
-    async fn fetch(&self, id: &str) -> Result<Snapshot, Error> {
-        let bootstrap = self.transport.bootstrap(id).await?;
+    async fn fetch_embed(&self, kind: ResourceKind, id: &str) -> Result<Snapshot, Error> {
+        let bootstrap = self.transport.bootstrap(kind, id).await?;
+        match kind {
+            ResourceKind::Album => embed::read_album(&bootstrap, id),
+            ResourceKind::Track => embed::read_track(&bootstrap, id),
+            ResourceKind::Playlist => Err(Error::InvalidRequest),
+        }
+    }
+
+    async fn fetch_playlist(&self, id: &str) -> Result<Snapshot, Error> {
+        let bootstrap = self.transport.bootstrap(ResourceKind::Playlist, id).await?;
         let session = session::read(&bootstrap)?;
         drop(bootstrap);
         let mut offset = 0;
@@ -145,29 +171,70 @@ impl Client {
     }
 }
 
-pub(crate) fn reference_id(reference: &str) -> Result<String, Error> {
+pub(crate) fn parse_canonical(id: &str) -> Result<ResourceRef, Error> {
+    if model::valid_id(id) {
+        return Ok(ResourceRef {
+            kind: ResourceKind::Playlist,
+            id: id.to_owned(),
+        });
+    }
+    if let Some(id) = id
+        .strip_prefix("spotify:album:")
+        .filter(|id| model::valid_id(id))
+    {
+        return Ok(ResourceRef {
+            kind: ResourceKind::Album,
+            id: id.to_owned(),
+        });
+    }
+    if let Some(id) = id
+        .strip_prefix("spotify:track:")
+        .filter(|id| model::valid_id(id))
+    {
+        return Ok(ResourceRef {
+            kind: ResourceKind::Track,
+            id: id.to_owned(),
+        });
+    }
+    Err(Error::InvalidRequest)
+}
+
+pub(crate) fn parse_reference(reference: &str) -> Result<ResourceRef, Error> {
     if reference.contains('#') {
         return Err(Error::InvalidRequest);
     }
-    let id = match reference.strip_prefix("spotify:playlist:") {
-        Some(id) => id,
-        None => {
-            let path = reference
-                .strip_prefix("https://open.spotify.com/")
-                .ok_or(Error::InvalidRequest)?;
-            let path = path.split_once('?').map_or(path, |(path, _)| path);
-            let path = match path.split_once('/') {
-                Some((locale, rest)) if localized_prefix(locale) => rest,
-                _ => path,
-            };
-            path.strip_prefix("playlist/")
-                .ok_or(Error::InvalidRequest)?
+    let (kind, id) = if let Some(id) = reference.strip_prefix("spotify:playlist:") {
+        (ResourceKind::Playlist, id)
+    } else if let Some(id) = reference.strip_prefix("spotify:album:") {
+        (ResourceKind::Album, id)
+    } else if let Some(id) = reference.strip_prefix("spotify:track:") {
+        (ResourceKind::Track, id)
+    } else {
+        let path = reference
+            .strip_prefix("https://open.spotify.com/")
+            .ok_or(Error::InvalidRequest)?;
+        let path = path.split_once('?').map_or(path, |(path, _)| path);
+        let path = match path.split_once('/') {
+            Some((locale, rest)) if localized_prefix(locale) => rest,
+            _ => path,
+        };
+        if let Some(id) = path.strip_prefix("playlist/") {
+            (ResourceKind::Playlist, id)
+        } else if let Some(id) = path.strip_prefix("album/") {
+            (ResourceKind::Album, id)
+        } else if let Some(id) = path.strip_prefix("track/") {
+            (ResourceKind::Track, id)
+        } else {
+            return Err(Error::InvalidRequest);
         }
     };
     if !model::valid_id(id) {
         return Err(Error::InvalidRequest);
     }
-    Ok(id.to_owned())
+    Ok(ResourceRef {
+        kind,
+        id: id.to_owned(),
+    })
 }
 
 fn localized_prefix(segment: &str) -> bool {

@@ -38,11 +38,7 @@ impl Client {
         request
             .validate()
             .map_err(|_| Error::InvalidArtworkRequest)?;
-        if request.entity == ArtworkEntity::Featured
-            || !super::model::valid_id(&request.provider_id)
-        {
-            return Err(Error::InvalidArtworkRequest);
-        }
+        let resolved = resolve_artwork_request(request)?;
         let permit = self
             .artwork_slots
             .clone()
@@ -50,10 +46,10 @@ impl Client {
             .map_err(|_| Error::Busy)?;
         let bootstrap = self
             .transport
-            .artwork_bootstrap(request.entity, &request.provider_id)
+            .artwork_bootstrap(resolved.entity, &resolved.provider_id)
             .await
             .map_err(Error::for_artwork)?;
-        let location = model::location(&bootstrap, &request).map_err(Error::for_artwork)?;
+        let location = model::location(&bootstrap, &resolved).map_err(Error::for_artwork)?;
         drop(bootstrap);
         let bytes = self
             .transport
@@ -65,13 +61,49 @@ impl Client {
             .map_err(|_| Error::Unavailable)??;
         tracing::debug!(
             event = "spotify_artwork_completed",
-            entity = ?request.entity,
+            entity = ?resolved.entity,
             image_bytes = artwork.bytes.len(),
             elapsed_ms = started.elapsed().as_millis() as u64,
             "Spotify artwork resolved"
         );
         Ok(artwork)
     }
+}
+
+fn resolve_artwork_request(request: ArtworkRequest) -> Result<ArtworkRequest, Error> {
+    if request.entity == ArtworkEntity::Featured {
+        return Err(Error::InvalidArtworkRequest);
+    }
+    if request.entity == ArtworkEntity::Playlist {
+        if super::model::valid_id(&request.provider_id) {
+            return Ok(request);
+        }
+        if let Some(id) = request
+            .provider_id
+            .strip_prefix("spotify:album:")
+            .filter(|id| super::model::valid_id(id))
+        {
+            return Ok(ArtworkRequest {
+                entity: ArtworkEntity::Release,
+                provider_id: id.to_owned(),
+            });
+        }
+        if let Some(id) = request
+            .provider_id
+            .strip_prefix("spotify:track:")
+            .filter(|id| super::model::valid_id(id))
+        {
+            return Ok(ArtworkRequest {
+                entity: ArtworkEntity::Recording,
+                provider_id: id.to_owned(),
+            });
+        }
+        return Err(Error::InvalidArtworkRequest);
+    }
+    if !super::model::valid_id(&request.provider_id) {
+        return Err(Error::InvalidArtworkRequest);
+    }
+    Ok(request)
 }
 
 fn validate_image(bytes: Vec<u8>, permit: OwnedSemaphorePermit) -> Result<Artwork, Error> {

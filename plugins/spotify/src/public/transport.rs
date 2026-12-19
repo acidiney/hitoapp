@@ -1,3 +1,4 @@
+use super::ResourceKind;
 use crate::{Config, InitError, error::Error};
 use hito_plugin_sdk::ArtworkEntity;
 use serde_json::json;
@@ -37,8 +38,17 @@ impl Transport {
         })
     }
 
-    pub(super) async fn bootstrap(&self, id: &str) -> Result<Zeroizing<Vec<u8>>, Error> {
-        self.bootstrap_path(&format!("embed/playlist/{id}")).await
+    pub(super) async fn bootstrap(
+        &self,
+        kind: ResourceKind,
+        id: &str,
+    ) -> Result<Zeroizing<Vec<u8>>, Error> {
+        let segment = match kind {
+            ResourceKind::Playlist => "playlist",
+            ResourceKind::Album => "album",
+            ResourceKind::Track => "track",
+        };
+        self.bootstrap_path(&format!("embed/{segment}/{id}")).await
     }
 
     pub(super) async fn artwork_bootstrap(

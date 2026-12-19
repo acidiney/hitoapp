@@ -42,7 +42,7 @@ These are reference plugins. They are examples of what a plugin can do. None is 
 
 | Plugin | What it adds | What it needs |
 | --- | --- | --- |
-| Spotify public playlists | Copy or follow a public Spotify playlist: titles, artists, albums, order and covers. It plays no audio. | Nothing. No Spotify account. |
+| Spotify public playlists | Copy or follow a public Spotify playlist, album or song: titles, artists, albums, order and covers. It plays no audio. | Nothing. No Spotify account. |
 | YouTube | Search, playback, track details and covers. | Nothing. See the limit below. |
 | LRCLIB | Lyrics. | A token from whoever runs the plugin. |
 | Jamendo | Search and play free-licensed music. | A Jamendo client ID that the server operator sets up once. |
@@ -54,7 +54,7 @@ Some known limits:
 
 - **YouTube** may refuse to hand over audio when the plugin runs on a hosted server or VPS. Search and track details still work. Hito then plays from your other sources, or tells you no source was found. On a home connection, audio has worked in tests, but YouTube can change this at any time.
 - **Debrid plugins** play only the recordings the operator lists for them. They don't search your debrid account.
-- **Spotify** reads public playlist pages. Private playlists can't be imported.
+- **Spotify** reads public playlist, album and song pages. Private playlists can't be imported.
 
 ## Choose which source plays first
 
