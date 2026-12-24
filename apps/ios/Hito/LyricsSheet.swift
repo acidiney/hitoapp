@@ -39,7 +39,7 @@ struct LyricsSheet: View {
                             Spacer()
                             if let id = choice.identityId {
                                 Button(removing == id ? "Removing…" : "Remove") { Task { await remove(id) } }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(.wholeLabel)
                                     .font(Theme.smallStrong)
                                     .foregroundStyle(Theme.focus)
                                     .frame(minHeight: 44)
@@ -85,7 +85,7 @@ struct LyricsSheet: View {
                     .frame(minHeight: 44)
                     .background(Capsule().fill(Theme.raised))
                 Button(busy && reviewing == nil ? "Searching…" : "Search") { Task { await search() } }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.wholeLabel)
                     .font(Theme.bodyMedium)
                     .foregroundStyle(Theme.focus)
                     .frame(minHeight: 44)
@@ -100,7 +100,7 @@ struct LyricsSheet: View {
                     }
                     Spacer(minLength: 8)
                     Button("Review") { Task { await review(match) } }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.wholeLabel)
                         .font(Theme.smallStrong)
                         .foregroundStyle(Theme.focus)
                         .frame(minHeight: 44)
@@ -222,7 +222,7 @@ struct LyricReviewSheet: View {
             }
             HStack(spacing: 8) {
                 Button("Cancel") { dismiss() }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.wholeLabel)
                     .font(Theme.bodyMedium)
                     .padding(.horizontal, 18)
                     .frame(minHeight: 48)

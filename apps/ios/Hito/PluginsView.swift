@@ -33,7 +33,7 @@ struct PluginsView: View {
                             .background(RoundedRectangle(cornerRadius: 16).fill(Theme.field))
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.wholeLabel)
                     }
                 } else if failed {
                     HStack(spacing: 8) {
@@ -115,7 +115,7 @@ struct PluginsView: View {
                     .background(RoundedRectangle(cornerRadius: 16).fill(Theme.field))
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
             }
             if state.available.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
@@ -142,7 +142,7 @@ struct PluginsView: View {
                                 .frame(maxWidth: .infinity, minHeight: 48)
                                 .background(Capsule().fill(Theme.accent))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.wholeLabel)
                         .accessibilityLabel("Connect \(offer.name)")
                     }
                     .padding(14)

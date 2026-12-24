@@ -57,7 +57,7 @@ struct AudiobooksSection: View {
                             .frame(minHeight: 60)
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.wholeLabel)
                     }
                     if next != nil {
                         TextAction(title: "Show more audiobooks") { Task { await loadMore() } }
@@ -185,7 +185,7 @@ struct AudiobookView: View {
                 .fixedSize()
         }
         Button("Play from the beginning") { play(book, at: 0, from: 0) }
-            .buttonStyle(.plain)
+            .buttonStyle(.wholeLabel)
             .font(Theme.bodyMedium)
             .lineLimit(1)
             .padding(.horizontal, 18)
@@ -218,7 +218,7 @@ struct AudiobookView: View {
                     .frame(minHeight: 52)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
             }
         }
     }
@@ -240,7 +240,7 @@ struct AudiobookView: View {
                         .frame(minHeight: 48)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.wholeLabel)
                     IconButton(icon: "close", label: "Remove bookmark \(mark.label)", color: Theme.quiet) { Task { await remove(mark, from: book) } }
                         .disabled(saving)
                 }
@@ -255,7 +255,7 @@ struct AudiobookView: View {
                             .frame(minHeight: 44)
                             .background(Capsule().fill(Theme.raised))
                         Button(saving ? "Saving bookmark change…" : "Save") { Task { await addBookmark(book, at: current) } }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.wholeLabel)
                             .font(Theme.bodyStrong)
                             .foregroundStyle(Theme.focus)
                             .frame(minHeight: 44)

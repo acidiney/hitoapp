@@ -134,7 +134,7 @@ struct NowPlayingView: View {
     @ViewBuilder private func link<Label: View>(_ route: PlayerRoute?, hint: String, action: @escaping () -> Void, @ViewBuilder label: () -> Label) -> some View {
         if route != nil {
             Button(action: action) { label().multilineTextAlignment(.leading).contentShape(Rectangle()) }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
                 .accessibilityHint(hint)
         } else {
             label()
@@ -453,7 +453,7 @@ struct PanelPicker: View {
                         .background(Capsule().fill(selected ? Theme.text : .clear))
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .accessibilityShowsLargeContentViewer {
                     Text(choice.label)
@@ -494,7 +494,7 @@ struct RepeatButton: View {
             .frame(width: 48, height: 48)
             .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.wholeLabel)
         .accessibilityLabel("Repeat")
         .accessibilityValue(player.repeatMode == .off ? "Off" : player.repeatMode == .list ? "All" : "This track")
     }
@@ -571,7 +571,7 @@ struct LyricsPanel: View {
                                             .multilineTextAlignment(.leading)
                                             .frame(maxWidth: .infinity, alignment: .leading)
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(.wholeLabel)
                                     .id(index)
                                 }
                             }
@@ -594,7 +594,7 @@ struct LyricsPanel: View {
                                 .background(Capsule().fill(Theme.text))
                                 .shadow(color: .black.opacity(0.4), radius: 12, y: 8)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.wholeLabel)
                             .padding(.bottom, 8)
                         }
                     }
@@ -685,7 +685,7 @@ struct SourcePanel: View {
                                     .frame(minHeight: 44)
                                     .overlay(Capsule().strokeBorder(Theme.text.opacity(0.4)))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.wholeLabel)
                             .accessibilityLabel("Go back to the automatic source")
                         } else {
                             Text("Current").font(Theme.smallStrong).foregroundStyle(Theme.soft)
@@ -725,7 +725,7 @@ struct SourcePanel: View {
                                         .frame(minHeight: 44)
                                         .background(Capsule().fill(Theme.text))
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.wholeLabel)
                                 .accessibilityLabel("Use \(source.label)")
                             }
                         }
@@ -890,7 +890,7 @@ struct QueueRow: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.wholeLabel)
             .accessibilityLabel("Play \(track.title), \(track.artist)")
             if !played {
                 Menu { QueueMenu(track: track, player: player, among: among) } label: {

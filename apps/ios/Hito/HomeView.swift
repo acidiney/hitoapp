@@ -39,7 +39,7 @@ struct HomeView: View {
                     NavigationLink(value: SettingsPage.root) {
                         AccountPicture(user: user)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.wholeLabel)
                     .accessibilityLabel("Settings for \(name)")
                 }
                 Button(action: openSearch) {
@@ -54,7 +54,7 @@ struct HomeView: View {
                     .background(Capsule().fill(Theme.field))
                     .overlay(Capsule().strokeBorder(Theme.line))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
                 .accessibilityLabel("Search")
                 if homeFailed {
                     HStack(spacing: 8) {
@@ -92,7 +92,7 @@ struct HomeView: View {
                             .multilineTextAlignment(.leading)
                             .frame(minHeight: 44, alignment: .leading)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.wholeLabel)
                 }
             }
             .padding(.horizontal, 16)
@@ -211,7 +211,7 @@ struct JumpBackIn: View {
                 }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.wholeLabel)
         .accessibilityLabel("Jump back in")
     }
 }
@@ -235,7 +235,7 @@ struct UnreadyBanner: View {
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.barLine))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.wholeLabel)
         .accessibilityHint("Opens \(unready.playlist.name)")
     }
 }
@@ -258,7 +258,7 @@ struct UnheardCard: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.wholeLabel)
             .albumActions(album.album)
             Button {
                 if !album.tracks.isEmpty { model.player?.play(album.tracks, at: 0, from: album.title) }
@@ -268,7 +268,7 @@ struct UnheardCard: View {
                     .frame(width: 48, height: 48)
                     .background(Circle().fill(Theme.accent))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.wholeLabel)
             .accessibilityLabel("Play \(album.headline)")
         }
         .padding(12)
@@ -316,7 +316,7 @@ struct HomeEmpty: View {
                         .frame(maxWidth: .infinity, minHeight: 48)
                         .background(Capsule().fill(Theme.accent))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
             }
             Button(action: importPlaylist) {
                 Text("Import a playlist")
@@ -324,14 +324,14 @@ struct HomeEmpty: View {
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .overlay(Capsule().strokeBorder(Theme.accent))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.wholeLabel)
             Button(action: connectService) {
                 Text("Connect a service")
                     .font(Theme.bodyMedium)
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .overlay(Capsule().strokeBorder(Theme.line))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.wholeLabel)
         }
         .foregroundStyle(Theme.text)
         .padding(18)
@@ -352,7 +352,7 @@ struct RecentlyPlayed: View {
                     LazyHStack(alignment: .top, spacing: 12) {
                         ForEach(albums) { album in
                             NavigationLink(value: album) { AlbumCard(album: album, width: 136) }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.wholeLabel)
                                 .albumActions(album)
                         }
                     }
@@ -392,7 +392,7 @@ struct RecentlyAdded: View {
                     LazyHStack(alignment: .top, spacing: 12) {
                         ForEach(feed.items.prefix(20)) { album in
                             NavigationLink(value: album) { AlbumCard(album: album, width: 136) }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.wholeLabel)
                                 .albumActions(album)
                         }
                     }
@@ -448,7 +448,7 @@ struct YourArtists: View {
                             .frame(width: 136)
                             .accessibilityElement(children: .combine)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.wholeLabel)
                         .artistActions(artist, detail: artist.countLabel)
                     }
                 }

@@ -81,7 +81,7 @@ struct DiscoverView: View {
                 .frame(minHeight: 48)
                 .background(Capsule().fill(Theme.accent))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.wholeLabel)
             .disabled(starting != nil)
         }
         .padding(16)
@@ -123,7 +123,7 @@ struct DiscoverView: View {
                     .background(Capsule().fill(Theme.field))
                     .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
                 .disabled(starting != nil)
                 .accessibilityLabel("Start \(artist.name) radio")
                 .contextMenu {
@@ -152,7 +152,7 @@ struct DiscoverView: View {
                 .overlay(Capsule().strokeBorder(Theme.line))
                 .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.wholeLabel)
             if case let .available(items) = shelf, !items.isEmpty {
                 Text("Featured · chosen by the plugin, not by Hito").font(Theme.smallStrong).foregroundStyle(Theme.soft)
                     .padding(.top, 6)

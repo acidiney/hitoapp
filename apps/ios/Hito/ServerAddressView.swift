@@ -156,7 +156,7 @@ struct RecentServers: View {
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.wholeLabel)
                     .disabled(checking != nil)
                     if checking == server.id {
                         ProgressView().tint(Theme.text)

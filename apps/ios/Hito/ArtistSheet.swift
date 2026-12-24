@@ -56,7 +56,7 @@ struct ArtistSheet: View {
                     .frame(maxWidth: .infinity, minHeight: 52)
                     .overlay(Capsule().strokeBorder(Theme.line))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.wholeLabel)
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
@@ -89,6 +89,7 @@ struct ArtistSheet: View {
                         .padding(.horizontal, 16)
                         .frame(minHeight: 44)
                         .overlay(Capsule().strokeBorder(Theme.line))
+                        .contentShape(Capsule())
                     }
                     .disabled(working)
                 }
@@ -126,7 +127,7 @@ struct ArtistSheet: View {
                                         .frame(minHeight: 56)
                                         .contentShape(Rectangle())
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(.wholeLabel)
                                     .disabled(working)
                                 }
                             }

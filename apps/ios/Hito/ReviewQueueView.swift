@@ -20,7 +20,7 @@ struct ReviewQueueButton: View {
                         .overlay(Capsule().strokeBorder(Theme.line))
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
                 .padding(.vertical, 8)
             }
         }
@@ -187,7 +187,7 @@ struct ReviewQueueView: View {
                     .padding(.horizontal, 14).frame(minHeight: 44)
                     .overlay(Capsule().strokeBorder(Theme.line)).contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.wholeLabel)
             .disabled(pending != nil)
         }
         .accessibilityElement(children: .combine)

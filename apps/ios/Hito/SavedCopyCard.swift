@@ -36,7 +36,7 @@ struct SavedCopyCard: View {
                         .overlay(Capsule().strokeBorder(copy == nil ? .clear : Theme.text.opacity(0.4)))
                         .opacity(copyBusy ? 0.5 : 1)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
                 .disabled(copyBusy)
                 .accessibilityLabel(copy == nil ? "Save a copy on your server" : copy?.transferring == true ? "Cancel saving the copy" : "Remove the saved copy")
             }

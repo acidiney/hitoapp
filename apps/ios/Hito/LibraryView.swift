@@ -52,7 +52,7 @@ struct LibraryView: View {
                             .background(Capsule().fill(Theme.field))
                             .overlay(Capsule().strokeBorder(active == 0 ? Theme.line : Theme.accent))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.wholeLabel)
                         .accessibilityLabel(active == 0 ? "Filter and sort" : "Filter and sort, \(active) active")
                     }
                 }
@@ -93,7 +93,7 @@ struct LibraryView: View {
                         .frame(minHeight: 60)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.wholeLabel)
                     Button { importing = true } label: {
                         HStack(spacing: 12) {
                             ZStack { Theme.tile; Icon("link", size: 20).foregroundStyle(Theme.focus) }
@@ -105,7 +105,7 @@ struct LibraryView: View {
                         .frame(minHeight: 60)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.wholeLabel)
                     PlaylistRows(playlists: playlists, failed: playlistsFailed) { Task { await loadPlaylists() } }
                 case .podcasts:
                     PodcastsSection()
@@ -269,7 +269,7 @@ struct ArtistRows: View {
             NavigationLink(value: artist) {
                 row(artist.name, counts(artist))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.wholeLabel)
             .artistActions(artist, detail: counts(artist))
         }
         FeedFooter(feed: feed)
@@ -281,7 +281,7 @@ struct ArtistRows: View {
                 NavigationLink(value: group) {
                     row(group.name, ArtistPage.counts(tracks: group.recordingCount, albums: group.releaseCount, featured: 0))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
                 .collectionActions(group.name, preview: ItemPreview(path: group.artworkPath, title: group.name, detail: nil, mark: "person", round: true)) {
                     try await ArtistGroups(api: $0).detail(group.id).tracks
                 }
@@ -345,7 +345,7 @@ struct PlaylistRows: View {
                     .frame(minHeight: 60)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
                 .playlistActions(playlist, changed: retry)
             }
         } else if failed {
@@ -383,7 +383,7 @@ struct HistorySection: View {
                         NavigationLink(value: SettingsPage.privacy) {
                             Text("Open listening history settings").font(Theme.smallStrong).foregroundStyle(Theme.focus).frame(minHeight: 44)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.wholeLabel)
                     }
                 } else if found.entries.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
@@ -397,7 +397,7 @@ struct HistorySection: View {
                             Button { play(found.entries, at: index, from: entry) } label: {
                                 LibraryRow(track: entry.track, isCurrent: model.player?.current?.id == entry.track.id)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.wholeLabel)
                             Menu { TrackMenu(track: entry.track) } label: {
                                 Icon("more-vertical").foregroundStyle(Theme.quiet).frame(width: 44, height: 44).contentShape(Circle())
                             }
@@ -455,7 +455,7 @@ struct SectionTabs: View {
                         }
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
                 .accessibilityAddTraits(current ? .isSelected : [])
             }
         }
@@ -497,7 +497,7 @@ struct TrackRows: View {
                     }
                     .background(RoundedRectangle(cornerRadius: 10).fill(picked ? Theme.selected : .clear))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
                 .accessibilityAddTraits(picked ? [.isButton, .isSelected] : .isButton)
             } else {
                 HStack(spacing: 0) {
@@ -506,7 +506,7 @@ struct TrackRows: View {
                     } label: {
                         LibraryRow(track: track, isCurrent: model.player?.current?.id == track.id, showsTime: track.isPlayable)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.wholeLabel)
                     if !track.isPlayable {
                         FindButton(track: track) { feed.replace(track.id, with: $0) }
                     }
@@ -529,7 +529,7 @@ struct AlbumGrid: View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 16) {
             ForEach(feed.items) { album in
                 NavigationLink(value: album) { AlbumCard(album: album) }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.wholeLabel)
                     .albumActions(album)
             }
         }
@@ -586,7 +586,7 @@ struct PlayAllButton: View {
             .frame(maxWidth: stretch ? .infinity : nil, minHeight: 48)
             .background(Capsule().fill(Theme.accent))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.wholeLabel)
     }
 }
 
@@ -818,7 +818,7 @@ struct AlbumView: View {
             } label: {
                 AlbumTrackRow(track: track, isCurrent: model.player?.current?.id == track.id)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.wholeLabel)
             Icon("check", size: 16)
                 .foregroundStyle(Theme.focus)
                 .frame(width: 44, height: 44)
@@ -854,7 +854,7 @@ struct AlbumView: View {
                 Button { Task { await add(track, in: complete) } } label: {
                     Icon("plus", size: 16).foregroundStyle(Theme.soft).frame(width: 44, height: 44).contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
                 .disabled(!adding.isEmpty)
                 .accessibilityLabel("Add \(track.title) to your library")
             }
@@ -1025,7 +1025,7 @@ struct AddOthers: View {
             .overlay(Capsule().strokeBorder(Theme.line))
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.wholeLabel)
         .disabled(busy)
     }
 }
@@ -1087,7 +1087,7 @@ struct FilterSheet: View {
                         .frame(maxWidth: .infinity, minHeight: 48)
                         .background(Capsule().fill(Theme.accent))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
                 TextAction(title: "Reset") {
                     sort = .recent
                     shown = .all
@@ -1120,7 +1120,7 @@ struct ActiveChip: View {
             .frame(minHeight: 44)
             .background(Capsule().fill(Theme.text))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.wholeLabel)
         .accessibilityLabel("Remove \(title)")
     }
 }
@@ -1148,7 +1148,7 @@ struct FlowChips<Item: Hashable>: View {
                     .background(Capsule().fill(on ? Theme.text : .clear))
                     .overlay(Capsule().strokeBorder(on ? Theme.text : Theme.line))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.wholeLabel)
             .accessibilityAddTraits(on ? [.isSelected] : [])
         }
     }
@@ -1233,7 +1233,7 @@ struct SelectionBar: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .background(Capsule().fill(Theme.accent).opacity(finding == nil ? 1 : 0.6))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
                 .disabled(count == 0 || finding != nil)
                 Menu {
                     if playlists.isEmpty {
@@ -1250,6 +1250,7 @@ struct SelectionBar: View {
                         .foregroundStyle(Theme.text)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .overlay(Capsule().strokeBorder(Theme.text.opacity(0.35)))
+                        .contentShape(Capsule())
                 }
                 .disabled(count == 0)
                 Menu {

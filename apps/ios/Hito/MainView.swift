@@ -196,7 +196,7 @@ struct Pushed: ViewModifier {
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.wholeLabel)
                         .accessibilityLabel("Back to \(back)")
                     } else {
                         IconButton(icon: "chevron-left", label: "Back", glyph: 22) { dismiss() }
@@ -244,7 +244,7 @@ struct TabBar: View {
                     .frame(maxWidth: .infinity, minHeight: 52)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
                 .accessibilityAddTraits(current ? .isSelected : [])
                 .accessibilityShowsLargeContentViewer {
                     Icon(item.icon, size: 22)
@@ -297,7 +297,7 @@ struct MiniPlayer: View {
                         }
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.wholeLabel)
                     .contextMenu { GoToMenu(routes: routes, go: go) }
                     .accessibilityLabel("\(track.title), \(track.artist). Open now playing")
                     .accessibilityValue(player.notice ?? "")
@@ -360,7 +360,7 @@ struct PlayButton: View {
             .frame(width: size, height: size)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: player.state)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.wholeLabel)
         .accessibilityLabel(player.buffering ? "Buffering, pause" : player.state == .playing ? "Pause" : player.state == .loading ? "Loading" : "Play")
     }
 }

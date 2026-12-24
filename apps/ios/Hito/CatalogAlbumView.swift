@@ -123,7 +123,7 @@ struct CatalogAlbumView: View {
             } label: {
                 AlbumTrackRow(track: track, isCurrent: model.player?.current?.id == track.id)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.wholeLabel)
             Icon("check", size: 16)
                 .foregroundStyle(Theme.focus)
                 .frame(width: 44, height: 44)
@@ -159,7 +159,7 @@ struct CatalogAlbumView: View {
                 Button { Task { await find(track, in: complete) } } label: {
                     Icon("plus", size: 16).foregroundStyle(Theme.soft).frame(width: 44, height: 44).contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
                 .disabled(!adding.isEmpty)
                 .accessibilityLabel("Add \(track.title) to your library")
             }

@@ -37,7 +37,7 @@ struct PrepareAudio: View {
             }
             if !requesting, status == nil || (status?.finished == true && status?.ready == false) {
                 Button(status == nil ? "Prepare audio" : "Retry preparation request") { Task { await start() } }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.wholeLabel)
                     .font(Theme.smallStrong)
                     .foregroundStyle(Theme.focus)
                     .frame(minHeight: 44)

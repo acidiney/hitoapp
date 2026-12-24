@@ -29,7 +29,7 @@ struct PodcastsSection: View {
                         .background(Capsule().fill(Theme.raised))
                         .accessibilityLabel("Feed address")
                     Button(subscribing ? "Subscribing…" : attempt == nil ? "Subscribe" : "Retry subscription") { Task { await subscribe() } }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.wholeLabel)
                         .font(Theme.bodyStrong)
                         .foregroundStyle(Theme.onAccent)
                         .padding(.horizontal, 16)
@@ -63,7 +63,7 @@ struct PodcastsSection: View {
                             .frame(minHeight: 60)
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.wholeLabel)
                     }
                 }
             } else if loadProblem == nil {
@@ -308,12 +308,12 @@ struct EpisodeRow: View {
                 .padding(.vertical, 10)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.wholeLabel)
             if case .remaining = episode.state {
                 Button { play(true) } label: {
                     Image(systemName: "arrow.counterclockwise").foregroundStyle(Theme.quiet).frame(width: 44, height: 44)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
                 .accessibilityLabel("Start over \(episode.track.title)")
             }
             Menu { TrackMenu(track: episode.track) } label: {

@@ -33,7 +33,7 @@ struct PasswordField: View {
                     .frame(width: 44, height: 44)
                     .foregroundStyle(Theme.quiet)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.wholeLabel)
             .accessibilityLabel("Show password")
             .accessibilityValue(shown ? "On" : "Off")
         }

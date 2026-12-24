@@ -26,7 +26,7 @@ struct CopiesCard: View {
                             ForEach(copy.sources, id: \.self) { Text($0).font(Theme.caption).foregroundStyle(Theme.quiet) }
                             if copy.canSeparate {
                                 Button(separating == copy.id ? "Separating…" : "These are different songs") { Task { await separate(copy.id) } }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(.wholeLabel)
                                     .font(Theme.smallStrong)
                                     .padding(.horizontal, 14)
                                     .frame(minHeight: 40)

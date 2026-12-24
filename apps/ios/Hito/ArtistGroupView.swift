@@ -24,7 +24,7 @@ struct ArtistGroupView: View {
                         Text("Albums in your library").font(Theme.section).accessibilityAddTraits(.isHeader)
                         LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 16) {
                             ForEach(detail.albums) { album in
-                                NavigationLink(value: album) { AlbumCard(album: album) }.buttonStyle(.plain)
+                                NavigationLink(value: album) { AlbumCard(album: album) }.buttonStyle(.wholeLabel)
                                     .albumActions(album)
                             }
                         }
@@ -60,7 +60,7 @@ struct ArtistGroupView: View {
                         } label: {
                             Icon("shuffle", size: 20).foregroundStyle(Theme.text).frame(width: 48, height: 48).overlay(Circle().strokeBorder(Theme.line))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.wholeLabel)
                         .accessibilityLabel("Shuffle \(group.name)")
                     }
                     .padding(.top, 6)
@@ -81,7 +81,7 @@ struct ArtistGroupView: View {
                     } label: {
                         LibraryRow(track: track, isCurrent: model.player?.current?.id == track.id)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.wholeLabel)
                     Menu { TrackMenu(track: track) } label: {
                         Icon("more-vertical").foregroundStyle(Theme.quiet).frame(width: 44, height: 44).contentShape(Circle())
                     }
@@ -121,7 +121,7 @@ struct ArtistGroupView: View {
                     Text(loadingReleases ? "Loading more releases…" : "Load more releases")
                         .font(Theme.smallStrong).foregroundStyle(Theme.focus).frame(minHeight: 44)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
                 .disabled(loadingReleases)
             }
         }
@@ -145,11 +145,11 @@ struct ArtistGroupView: View {
         .contentShape(Rectangle())
         if let releaseId = owned[release.id] {
             NavigationLink(value: libraryAlbum(releaseId, release, in: detail)) { label }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
                 .accessibilityHint("Opens the album in your library")
         } else {
             NavigationLink(value: CatalogRelease(group: group, release: release)) { label }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
         }
     }
 
