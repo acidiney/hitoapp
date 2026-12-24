@@ -88,7 +88,7 @@ struct PluginDetailView: View {
                             Button { confirmingSignOut = true } label: {
                                 Text("Sign out").font(Theme.smallStrong).foregroundStyle(Theme.text).padding(.horizontal, 16).frame(minHeight: 40).overlay(Capsule().strokeBorder(Theme.line))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.wholeLabel)
                             .disabled(working)
                             .confirmationDialog("Sign out of \(connection.name)?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
                                 Button("Sign out", role: .destructive) { Task { await signOut() } }
@@ -100,9 +100,9 @@ struct PluginDetailView: View {
                                 Button { Task { await checkSignIn() } } label: {
                                     Text("Check again").font(Theme.smallStrong).foregroundStyle(Theme.text).padding(.horizontal, 16).frame(minHeight: 40).overlay(Capsule().strokeBorder(Theme.line))
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.wholeLabel)
                                 Button("Stop waiting") { stopWaiting() }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(.wholeLabel)
                                     .font(Theme.smallStrong)
                                     .foregroundStyle(Theme.focus)
                                     .frame(minHeight: 32)
@@ -111,17 +111,17 @@ struct PluginDetailView: View {
                             Button { openURL(PluginSignIn.webSettings(on: api.address)) } label: {
                                 Text("Connect on the web").font(Theme.smallStrong).foregroundStyle(Theme.text).padding(.horizontal, 16).frame(minHeight: 40).overlay(Capsule().strokeBorder(Theme.line))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.wholeLabel)
                         } else if accountUnknown {
                             Button { Task { await loadAccount() } } label: {
                                 Text("Check again").font(Theme.smallStrong).foregroundStyle(Theme.text).padding(.horizontal, 16).frame(minHeight: 40).overlay(Capsule().strokeBorder(Theme.line))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.wholeLabel)
                         } else if account == .notConnected || account == .needsSignInAgain {
                             Button { Task { await startSignIn() } } label: {
                                 Text(account == .notConnected ? "Connect" : "Reconnect").font(Theme.smallStrong).foregroundStyle(Theme.onAccent).padding(.horizontal, 16).frame(minHeight: 40).background(Capsule().fill(Theme.accent))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.wholeLabel)
                             .disabled(working)
                         }
                     }
@@ -142,7 +142,7 @@ struct PluginDetailView: View {
                         Button { confirmingReview = true } label: {
                             Text("Review").font(Theme.smallStrong).foregroundStyle(Theme.onAccent).padding(.horizontal, 18).frame(minHeight: 44).background(Capsule().fill(Theme.accent))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.wholeLabel)
                         .confirmationDialog("Let \(connection.name) add \(review.wants.isEmpty ? "new permissions" : review.wants.joined(separator: ", ").lowercased())?", isPresented: $confirmingReview, titleVisibility: .visible) {
                             Button("Accept") { Task { await check(accept: review.digest) } }
                         } message: {
@@ -203,7 +203,7 @@ struct PluginDetailView: View {
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .overlay(Capsule().strokeBorder(Theme.line))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.wholeLabel)
             .disabled(working)
             Button { confirmingRemove = true } label: {
                 Text("Disconnect")
@@ -212,7 +212,7 @@ struct PluginDetailView: View {
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .overlay(Capsule().strokeBorder(Color(hex: 0x5a3a32)))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.wholeLabel)
             .disabled(working)
             .confirmationDialog("Disconnect \(connection.name)?", isPresented: $confirmingRemove, titleVisibility: .visible) {
                 Button("Disconnect", role: .destructive) { Task { await remove() } }

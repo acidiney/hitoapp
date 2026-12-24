@@ -71,14 +71,14 @@ struct ConnectSheet: View {
                     .background(Capsule().fill(Theme.accent))
                     .opacity(working ? 0.6 : 1)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.wholeLabel)
             .disabled(working)
             Button { dismiss() } label: {
                 Text("Cancel").font(Theme.bodyMedium).foregroundStyle(Theme.text)
                     .frame(maxWidth: .infinity, minHeight: 52)
                     .overlay(Capsule().strokeBorder(Theme.line))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.wholeLabel)
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)

@@ -71,7 +71,7 @@ struct PlaylistView: View {
                                     } label: {
                                         LibraryRow(track: track, isCurrent: model.player?.current?.id == track.id, showsTime: false, gap: 12, dimsUnavailable: true)
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(.wholeLabel)
                                     Menu {
                                         TrackMenu(track: track, extra: extra(for: track)) { _ in removeEntry(of: track) }
                                     } label: {
@@ -232,13 +232,13 @@ struct PlaylistView: View {
                     }
                     .accessibilityLabel("Remove \(byEntry[entry]?.title ?? "track") from playlist")
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
                 .foregroundStyle(Theme.soft)
             }
             if let editProblem { Text(editProblem).font(Theme.small).foregroundStyle(Theme.warning) }
             HStack(spacing: 8) {
                 Button("Discard changes") { draft = nil; editProblem = nil }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.wholeLabel)
                     .font(Theme.bodyMedium)
                     .padding(.horizontal, 18)
                     .frame(minHeight: 48)
@@ -365,7 +365,7 @@ struct OutlineAction: View {
             .overlay(Capsule().strokeBorder(Theme.text.opacity(0.4)))
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.wholeLabel)
     }
 }
 
@@ -386,7 +386,7 @@ struct FilterChip: View {
                 .background(Capsule().fill(on ? Theme.text : .clear))
                 .overlay(Capsule().strokeBorder(on ? .clear : Theme.line))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.wholeLabel)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

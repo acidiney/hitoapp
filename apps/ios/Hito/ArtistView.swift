@@ -19,14 +19,14 @@ struct ArtistView: View {
                             NavigationLink(value: TrackList.artist(artist)) {
                                 Text("All \(detail.tracksTotal) tracks").font(Theme.smallStrong).foregroundStyle(Theme.focus).frame(minHeight: 44)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.wholeLabel)
                         }
                     }
                     if !detail.albums.isEmpty {
                         Text("Albums in your library").font(Theme.section).accessibilityAddTraits(.isHeader)
                         LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 16) {
                             ForEach(detail.albums) { album in
-                                NavigationLink(value: album) { AlbumCard(album: album) }.buttonStyle(.plain)
+                                NavigationLink(value: album) { AlbumCard(album: album) }.buttonStyle(.wholeLabel)
                                     .albumActions(album)
                             }
                         }
@@ -39,7 +39,7 @@ struct ArtistView: View {
                             }
                             .frame(minHeight: 44)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.wholeLabel)
                         .accessibilityLabel("Discography of \(identity.name)")
                     }
                     if !detail.appearances.isEmpty {
@@ -80,7 +80,7 @@ struct ArtistView: View {
                         } label: {
                             Icon("shuffle", size: 20).foregroundStyle(Theme.text).frame(width: 48, height: 48).overlay(Circle().strokeBorder(Theme.line))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.wholeLabel)
                         .accessibilityLabel("Shuffle \(artist.name)")
                     }
                     .padding(.top, 6)
@@ -101,7 +101,7 @@ struct ArtistView: View {
                     } label: {
                         LibraryRow(track: track, isCurrent: model.player?.current?.id == track.id)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.wholeLabel)
                     Menu { TrackMenu(track: track) } label: {
                         Icon("more-vertical").foregroundStyle(Theme.quiet).frame(width: 44, height: 44).contentShape(Circle())
                     }

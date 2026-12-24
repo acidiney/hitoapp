@@ -52,7 +52,7 @@ struct ArtistDetailsSettings: View {
                             Button(provider.label(connections)) { self.draft?.providers.append(provider) }
                         }
                     } label: {
-                        Text("Add a metadata provider").font(Theme.smallStrong).foregroundStyle(Theme.focus).frame(minHeight: 44)
+                        Text("Add a metadata provider").font(Theme.smallStrong).foregroundStyle(Theme.focus).frame(minHeight: 44).contentShape(Rectangle())
                     }
                 }
                 if draft != saved {

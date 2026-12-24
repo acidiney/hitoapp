@@ -131,7 +131,7 @@ struct FindButton: View {
                 Button { Task { await find() } } label: {
                     Text("Find").font(Theme.smallMedium).foregroundStyle(Theme.focus).padding(.horizontal, 14).frame(minHeight: 44)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
                 .accessibilityLabel("Find a source for \(track.title)")
             }
         }

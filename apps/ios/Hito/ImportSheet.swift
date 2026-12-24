@@ -80,6 +80,7 @@ struct ImportSheet: View {
                             .padding(.trailing, 12)
                             .frame(minHeight: 44)
                             .overlay(Capsule().strokeBorder(Theme.line))
+                            .contentShape(Capsule())
                         }
                     }
                 }
@@ -98,7 +99,7 @@ struct ImportSheet: View {
                     .background(Capsule().fill(Theme.accent))
                     .opacity(ready ? 1 : 0.45)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.wholeLabel)
             .disabled(!ready)
             Button { dismiss() } label: {
                 Text("Cancel")
@@ -107,7 +108,7 @@ struct ImportSheet: View {
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .overlay(Capsule().strokeBorder(Theme.line))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.wholeLabel)
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
@@ -209,7 +210,7 @@ struct ModeCard: View {
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? Theme.accent : Theme.line, lineWidth: 2))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.wholeLabel)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 }

@@ -65,7 +65,7 @@ struct SearchView: View {
                     Button { importing = text.trimmingCharacters(in: .whitespacesAndNewlines) } label: {
                         Text("Open").font(Theme.smallStrong).foregroundStyle(Theme.onAccent).padding(.horizontal, 18).frame(minHeight: 40).background(Capsule().fill(Theme.accent))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.wholeLabel)
                 }
                 .padding(12)
                 .background(RoundedRectangle(cornerRadius: 14).fill(Theme.field))
@@ -85,7 +85,7 @@ struct SearchView: View {
                                 .background(Capsule().fill(on ? Theme.text : Color.clear))
                                 .overlay(Capsule().strokeBorder(on ? Color.clear : Theme.line))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.wholeLabel)
                         .accessibilityAddTraits(on ? .isSelected : [])
                     }
                 }
@@ -117,7 +117,7 @@ struct SearchView: View {
                                 .background(Capsule().fill(on ? Theme.field : Color.clear))
                                 .overlay(Capsule().strokeBorder(on ? Theme.accent : Theme.line))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.wholeLabel)
                             .accessibilityLabel("Also search \(plugin.name)")
                             .accessibilityAddTraits(on ? .isSelected : [])
                         }
@@ -210,7 +210,7 @@ struct SearchView: View {
             switch top {
             case .artist: if let topArtist { TopResult(artist: topArtist).artistActions(topArtist, detail: topArtist.countLabel) }
             case .track: if let first = tracks.items.first { TopTrack(track: first) { model.player?.play([first], at: 0, from: "Search") }.trackActions(first) }
-            case .album: if let first = albums.first { NavigationLink(value: first) { TopAlbum(album: first) }.buttonStyle(.plain).albumActions(first) }
+            case .album: if let first = albums.first { NavigationLink(value: first) { TopAlbum(album: first) }.buttonStyle(.wholeLabel).albumActions(first) }
             case nil: EmptyView()
             }
         }
@@ -222,7 +222,7 @@ struct SearchView: View {
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: 12) {
                     ForEach(albums) { album in
-                        NavigationLink(value: album) { AlbumCard(album: album, width: 132) }.buttonStyle(.plain)
+                        NavigationLink(value: album) { AlbumCard(album: album, width: 132) }.buttonStyle(.wholeLabel)
                             .albumActions(album)
                     }
                 }
@@ -248,7 +248,7 @@ struct SearchView: View {
                     .frame(minHeight: 60)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
                 .artistActions(artist, detail: artist.countLabel)
             }
         }
@@ -266,7 +266,7 @@ struct SearchView: View {
                     } label: {
                         SearchRow(track: track, isCurrent: model.player?.current?.id == track.id)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.wholeLabel)
                     if !track.isPlayable {
                         FindButton(track: track) { tracks.replace(track.id, with: $0) }
                     }
@@ -391,7 +391,7 @@ struct RoundAction: View {
             .frame(width: 44, height: 44)
             .overlay(Circle().strokeBorder(Theme.line))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.wholeLabel)
         .disabled(busy)
         .accessibilityLabel(label)
     }
@@ -426,7 +426,7 @@ struct TopResult: View {
                     .frame(width: 44, height: 44)
                     .background(Circle().fill(Theme.accent))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.wholeLabel)
             .accessibilityLabel("Play \(artist.name)")
         }
         .padding(12)
@@ -473,7 +473,7 @@ struct TopTrack: View {
                     .frame(width: 44, height: 44)
                     .background(Circle().fill(Theme.accent))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.wholeLabel)
             .accessibilityLabel("Play \(track.title)")
         }
         .padding(12)

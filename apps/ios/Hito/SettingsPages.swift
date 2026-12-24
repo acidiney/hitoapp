@@ -55,7 +55,7 @@ struct ProfileView: View {
                                     Button { Task { await removePhoto() } } label: {
                                         Text("Remove photo").font(Theme.smallMedium).foregroundStyle(Theme.focus).frame(minHeight: 44)
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(.wholeLabel)
                                     .disabled(photoBusy)
                                 }
                             }
@@ -93,7 +93,7 @@ struct ProfileView: View {
                                     Button { Task { await signOut(device) } } label: {
                                         Text("Sign out").font(Theme.smallMedium).foregroundStyle(Theme.focus).padding(.horizontal, 12).frame(minHeight: 44)
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(.wholeLabel)
                                     .padding(.trailing, -12)
                                     .accessibilityLabel("Sign out \(device.name)")
                                 }
@@ -106,7 +106,7 @@ struct ProfileView: View {
                         Button { Task { await signOutOthers() } } label: {
                             Text("Sign out everywhere else").font(Theme.smallStrong).foregroundStyle(Theme.focus).frame(minHeight: 44)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.wholeLabel)
                     }
                 }
                 if user != nil {
@@ -117,7 +117,7 @@ struct ProfileView: View {
                             Button { deletingAccount = true } label: {
                                 Text("Delete my account").font(Theme.bodyMedium).foregroundStyle(Theme.danger).frame(minHeight: 44)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.wholeLabel)
                             .accessibilityIdentifier("open-account-deletion")
                         }
                     }
@@ -127,7 +127,7 @@ struct ProfileView: View {
                 Button { confirmingSignOut = true } label: {
                     Text("Sign out of this device").font(Theme.bodyMedium).foregroundStyle(Color(hex: 0xf0a08c)).frame(minHeight: 44)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
                 .confirmationDialog("Sign out of this device?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
                     Button("Sign out", role: .destructive) { model.signOut() }
                 } message: {
@@ -360,7 +360,7 @@ struct DeleteMyAccountSheet: View {
                         .frame(maxWidth: .infinity, minHeight: 48)
                         .overlay(Capsule().strokeBorder(Color(hex: 0x5a3a32)))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
                 .disabled(!canDelete)
                 .accessibilityIdentifier("confirm-account-deletion")
                 Button("Cancel", role: .cancel) {
@@ -457,6 +457,8 @@ struct PlaybackSettingsView: View {
                                 }
                                 .font(Theme.small)
                                 .foregroundStyle(Theme.text)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                             }
                             .accessibilityLabel("Streaming quality, \(quality.choice)")
                         }
@@ -575,7 +577,7 @@ struct AboutView: View {
                             .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.wholeLabel)
                         .accessibilityLabel("Hito support")
                         .accessibilityHint("Open connection, account, playback and privacy help")
                     }
@@ -639,7 +641,7 @@ struct PasswordSheet: View {
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .background(Capsule().fill(Theme.accent))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.wholeLabel)
             .disabled(saving || current.isEmpty || new.isEmpty || again.isEmpty)
             Spacer(minLength: 0)
         }

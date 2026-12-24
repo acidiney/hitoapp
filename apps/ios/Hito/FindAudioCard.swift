@@ -69,7 +69,7 @@ struct FindAudioCard: View {
                 .frame(minHeight: 44)
                 .background(Capsule().fill(Theme.raised))
             Button("Search") { Task { await find() } }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
                 .font(Theme.bodyMedium)
                 .foregroundStyle(Theme.focus)
                 .frame(minHeight: 44)
@@ -89,7 +89,7 @@ struct FindAudioCard: View {
                 }
                 Spacer(minLength: 8)
                 Button("Review match") { Task { await review(hit) } }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.wholeLabel)
                     .font(Theme.smallStrong)
                     .foregroundStyle(Theme.focus)
                     .frame(minHeight: 44)
@@ -124,7 +124,7 @@ struct FindAudioCard: View {
                 .frame(minHeight: 44)
                 .background(Capsule().fill(Theme.raised))
             Button("Look up link") { Task { await lookup() } }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
                 .font(Theme.bodyMedium)
                 .foregroundStyle(Theme.focus)
                 .frame(minHeight: 44)
@@ -263,7 +263,7 @@ struct ReviewMatchSheet: View {
                 .font(Theme.small).foregroundStyle(Theme.soft)
             HStack(spacing: 8) {
                 Button("Cancel") { dismiss() }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.wholeLabel)
                     .font(Theme.bodyMedium)
                     .padding(.horizontal, 18)
                     .frame(minHeight: 48)

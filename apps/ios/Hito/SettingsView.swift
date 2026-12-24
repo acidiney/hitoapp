@@ -67,7 +67,7 @@ struct SettingsView: View {
                     .frame(minHeight: 52)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
@@ -104,7 +104,7 @@ struct SettingsView: View {
                     .frame(minHeight: 60)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
                 .overlay(alignment: .bottom) { Theme.barLine.frame(height: 1) }
             }
             if shown.isEmpty {
@@ -166,6 +166,7 @@ struct PrivacyView: View {
                                 .padding(.trailing, 12)
                                 .frame(minHeight: 44)
                                 .overlay(Capsule().strokeBorder(Theme.line))
+                                .contentShape(Capsule())
                             }
                             .disabled(!settings.pinEnabled)
                             .accessibilityLabel("Lock when idle: \(idleLabel(settings.idleMinutes))")
@@ -186,7 +187,7 @@ struct PrivacyView: View {
                             Button { confirmingDelete = true } label: {
                                 Text("Delete…").font(Theme.smallMedium).foregroundStyle(Color(hex: 0xf0a08c)).padding(.horizontal, 12).frame(minHeight: 44)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.wholeLabel)
                             .confirmationDialog("Delete your listening history?", isPresented: $confirmingDelete, titleVisibility: .visible) {
                                 Button("Delete history", role: .destructive) {
                                     Task { await save { try await $0.deleteHistory(); notice = "Listening history deleted." } }
@@ -341,7 +342,7 @@ struct OutlineButton: View {
                 .frame(minHeight: 44)
                 .overlay(Capsule().strokeBorder(Theme.line))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.wholeLabel)
     }
 }
 
@@ -370,7 +371,7 @@ struct Switch: View {
             .opacity(saving ? 0.6 : 1)
             .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: on)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.wholeLabel)
         .disabled(saving)
         .accessibilityLabel(label)
         .accessibilityValue(on ? "On" : "Off")
@@ -426,7 +427,7 @@ struct LockChangeSheet: View {
                     .background(Capsule().fill(change.remove ? Color.clear : Theme.accent))
                     .overlay(Capsule().strokeBorder(change.remove ? Theme.danger.opacity(0.5) : .clear))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.wholeLabel)
             .disabled(saving || password.isEmpty || (change.pin && pin.isEmpty))
             Spacer(minLength: 0)
         }

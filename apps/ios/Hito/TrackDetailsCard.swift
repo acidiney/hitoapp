@@ -85,7 +85,7 @@ struct MetadataFieldEditor: View {
             HStack(spacing: 8) {
                 if value.personal != nil {
                     Button("Use source \(field.rawValue)") { Task { await commit(nil) } }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.wholeLabel)
                         .font(Theme.smallStrong)
                         .padding(.horizontal, 14)
                         .frame(minHeight: 40)
@@ -94,7 +94,7 @@ struct MetadataFieldEditor: View {
                 }
                 let trimmed = draft.trimmingCharacters(in: .whitespaces)
                 Button(saving ? "Saving…" : "Save personal \(field.rawValue)") { Task { await commit(trimmed) } }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.wholeLabel)
                     .font(Theme.smallStrong)
                     .foregroundStyle(Theme.onAccent)
                     .padding(.horizontal, 14)

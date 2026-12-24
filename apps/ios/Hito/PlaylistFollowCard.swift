@@ -93,7 +93,7 @@ struct PlaylistFollowCard: View {
 
     private func plain(_ title: String, action: @escaping () -> Void) -> some View {
         Button(title, action: action)
-            .buttonStyle(.plain)
+            .buttonStyle(.wholeLabel)
             .font(Theme.bodyMedium)
             .padding(.horizontal, 18)
             .frame(minHeight: 44)

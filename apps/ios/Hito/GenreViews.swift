@@ -39,7 +39,7 @@ struct GenreTiles: View {
                             .frame(maxWidth: .infinity, minHeight: 104, alignment: .leading)
                             .background(RoundedRectangle(cornerRadius: 10).fill(Self.tones[index % Self.tones.count]))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.wholeLabel)
                         .accessibilityLabel("\(genre.title), \(genre.count)")
                         .collectionActions(genre.title, preview: ItemPreview(path: nil, title: genre.title, detail: genre.count)) {
                             try await Genres(api: $0).detail(genre.key).tracks
@@ -97,7 +97,7 @@ struct GenreView: View {
                             LazyHStack(alignment: .top, spacing: 12) {
                                 ForEach(detail.albums) { album in
                                     NavigationLink(value: album) { AlbumCard(album: album, width: 136) }
-                                        .buttonStyle(.plain)
+                                        .buttonStyle(.wholeLabel)
                                         .albumActions(album)
                                 }
                             }
@@ -117,7 +117,7 @@ struct GenreView: View {
                                 } label: {
                                     LibraryRow(track: track, isCurrent: model.player?.current?.id == track.id)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.wholeLabel)
                                 Menu { TrackMenu(track: track) } label: {
                                     Icon("more-vertical").foregroundStyle(Theme.quiet).frame(width: 44, height: 44).contentShape(Circle())
                                 }

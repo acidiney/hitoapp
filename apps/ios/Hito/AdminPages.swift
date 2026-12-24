@@ -48,7 +48,7 @@ struct MusicSettingsView: View {
                                     Menu {
                                         Button("Remove folder…", role: .destructive) { removing = folder }
                                     } label: {
-                                        Icon("more", size: 18).foregroundStyle(Theme.text).frame(width: 44, height: 44)
+                                        Icon("more", size: 18).foregroundStyle(Theme.text).frame(width: 44, height: 44).contentShape(Rectangle())
                                     }
                                     .accessibilityLabel("More for \(folder.name)")
                                 }
@@ -70,7 +70,7 @@ struct MusicSettingsView: View {
                             Button { confirmingMissing = true } label: {
                                 Text("Remove now…").font(Theme.smallMedium).foregroundStyle(Color(hex: 0xf0a08c)).frame(minHeight: 44)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.wholeLabel)
                             .confirmationDialog("Remove tracks with missing files?", isPresented: $confirmingMissing, titleVisibility: .visible) {
                                 Button("Remove now", role: .destructive) { Task { await removeMissing(shared) } }
                             } message: {
@@ -221,7 +221,7 @@ struct FolderPicker: View {
                                     .frame(minHeight: 52)
                                     .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.wholeLabel)
                                 .overlay(alignment: .bottom) { Theme.barLine.frame(height: 1) }
                             }
                         } else {
@@ -238,7 +238,7 @@ struct FolderPicker: View {
                             .frame(maxWidth: .infinity, minHeight: 48)
                             .background(Capsule().fill(Theme.accent))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.wholeLabel)
                     .disabled(working)
                 }
             }
@@ -343,7 +343,7 @@ struct AccountsSettingsView: View {
                                     }
                                     Button("Delete account…", role: .destructive) { deleting = account }
                                 } label: {
-                                    Icon("more", size: 18).foregroundStyle(Theme.text).frame(width: 44, height: 44)
+                                    Icon("more", size: 18).foregroundStyle(Theme.text).frame(width: 44, height: 44).contentShape(Rectangle())
                                 }
                                 .accessibilityLabel("More for \(account.name)")
                             }
@@ -466,7 +466,7 @@ struct NewAccountSheet: View {
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .background(Capsule().fill(Theme.accent))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.wholeLabel)
             .disabled(saving || username.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty)
             Spacer(minLength: 0)
         }
@@ -513,7 +513,7 @@ struct DeleteAccountSheet: View {
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .overlay(Capsule().strokeBorder(Color(hex: 0x5a3a32)))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.wholeLabel)
             .disabled(working || typed != account.username)
             Spacer(minLength: 0)
         }

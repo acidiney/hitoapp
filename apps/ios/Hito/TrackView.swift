@@ -129,7 +129,7 @@ struct TrackView: View {
     @ViewBuilder private func sourceActions(_ choice: TrackSources.Choice) -> some View {
         if choice.mode != .automatic {
             Button("Return to automatic") { Task { await reset(choice) } }
-                .buttonStyle(.plain)
+                .buttonStyle(.wholeLabel)
                 .font(Theme.bodyMedium)
                 .lineLimit(1)
                 .fixedSize()
@@ -212,7 +212,7 @@ struct SourceRow: View {
             .padding(.vertical, 10)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.wholeLabel)
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }
