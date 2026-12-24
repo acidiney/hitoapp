@@ -1,6 +1,6 @@
 use serde_json::Value;
 
-pub fn render(page: &Value) -> String {
+pub fn render(page: &Value, asset_version: &str) -> String {
     let encoded = page
         .to_string()
         .replace('/', "\\/")
@@ -26,8 +26,8 @@ pub fn render(page: &Value) -> String {
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Hito">
-<link rel="stylesheet" href="/assets/app.css">
-<script type="module" src="/assets/app.js"></script>
+<link rel="stylesheet" href="/assets/app.css?v={asset_version}">
+<script type="module" src="/assets/app.js?v={asset_version}"></script>
 </head><body><script data-page="app" type="application/json">{encoded}</script><div id="app"></div></body></html>"##
     )
 }

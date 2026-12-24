@@ -1,5 +1,6 @@
 #![allow(clippy::duplicate_mod)]
 
+mod asset_cache;
 mod embedded_runtime;
 mod first_matching_walk;
 mod folder_watching_runtime;

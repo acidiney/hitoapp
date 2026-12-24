@@ -2,13 +2,13 @@ mod origins;
 mod scanning;
 mod watching;
 
+use crate::app_assets::AssetVersion;
 use hito_core::{
     CommunityConfig, CommunityRankingConfig, ConfiguredPluginService, CoreConfig, HostDeviceId,
     StorageConfig,
 };
 use origins::{parse_additional_origins, validate_combined_origins};
 use scanning::{ScanSettings, apply_scan_settings};
-use sha2::{Digest, Sha256};
 use std::{net::SocketAddr, path::PathBuf};
 use watching::parse_folder_watching;
 
@@ -19,7 +19,7 @@ pub struct Config {
     pub origin: String,
     pub additional_origins: Vec<String>,
     pub web_dir: PathBuf,
-    pub asset_version: String,
+    pub asset_version: AssetVersion,
 }
 
 impl Default for Config {
@@ -28,7 +28,7 @@ impl Default for Config {
             origin: "http://localhost:8080".into(),
             additional_origins: Vec::new(),
             web_dir: "apps/web/dist".into(),
-            asset_version: "development".into(),
+            asset_version: AssetVersion::default(),
         }
     }
 }
@@ -183,10 +183,7 @@ impl RuntimeConfig {
         {
             tokio::fs::create_dir_all(parent).await?;
         }
-        let asset_version = format!(
-            "{:x}",
-            Sha256::digest(tokio::fs::read(web_dir.join("assets/app.js")).await?)
-        );
+        let asset_version = AssetVersion::load(&web_dir).await?;
         Ok(Self {
             core: CoreConfig::with_storage(
                 database.clone(),

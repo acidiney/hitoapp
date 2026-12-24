@@ -58,7 +58,7 @@ pub async fn page(
     QueryParams(pagination): QueryParams<PageQuery>,
 ) -> ApiResult<Response> {
     if let Some(response) =
-        Protocol::version_conflict(&headers, &config.asset_version, &uri.to_string())
+        Protocol::version_conflict(&headers, config.asset_version.as_str(), &uri.to_string())
     {
         return Ok(response);
     }
@@ -121,7 +121,7 @@ pub async fn page(
         partial = headers.contains_key("x-inertia-partial-component"),
         "Page assembled"
     );
-    let page = json!({"component":props.component(), "props":props, "url":uri.to_string(), "version":config.asset_version, "encryptHistory":true, "clearHistory":clear_history});
+    let page = json!({"component":props.component(), "props":props, "url":uri.to_string(), "version":config.asset_version.as_str(), "encryptHistory":true, "clearHistory":clear_history});
     let status = if unknown {
         StatusCode::NOT_FOUND
     } else {
@@ -135,6 +135,11 @@ pub async fn page(
         )
             .into_response())
     } else {
-        Ok((status, [("vary", "X-Inertia")], Html(html::render(&page))).into_response())
+        Ok((
+            status,
+            [("vary", "X-Inertia")],
+            Html(html::render(&page, config.asset_version.as_str())),
+        )
+            .into_response())
     }
 }
