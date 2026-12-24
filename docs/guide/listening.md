@@ -16,7 +16,7 @@ A queue holds up to 100,000 tracks. If a list is longer, Hito stops there and te
 
 The player sits at the bottom of every page. It has play and pause, previous, next, a seek bar, volume and mute.
 
-- **Shuffle** turns random order on or off for the current queue.
+- **Shuffle** turns random order on or off for the current queue. Songs you already heard in this queue stay out of the mix.
 - **Repeat** steps through three modes: off, repeat the whole queue, and repeat one track. A small 1 marks repeat one.
 - **Open now playing** shows the large player.
 - **Open queue** shows the queue.
