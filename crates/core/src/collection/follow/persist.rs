@@ -182,6 +182,7 @@ async fn snapshot_for_publication(
                         &operation.installation,
                         &operation.provider,
                         &metadata,
+                        catalog::ProviderMetadataOrigin::PlaylistItem,
                     )
                     .await?;
                     crate::metadata::refresh_recording_credits(tx, &published.recording_id).await?;
