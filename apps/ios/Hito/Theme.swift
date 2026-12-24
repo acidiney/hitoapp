@@ -141,6 +141,19 @@ struct FieldBox<Field: View>: View {
     }
 }
 
+struct WholeLabelButtonStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button(role: configuration.role, action: configuration.trigger) {
+            configuration.label.contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+extension PrimitiveButtonStyle where Self == WholeLabelButtonStyle {
+    static var wholeLabel: WholeLabelButtonStyle { WholeLabelButtonStyle() }
+}
+
 struct PrimaryButton: View {
     let title: String
     var busyTitle: String?
@@ -157,7 +170,7 @@ struct PrimaryButton: View {
             .background(Theme.accent, in: Capsule())
             .foregroundStyle(Theme.onAccent)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.wholeLabel)
     }
 }
 
@@ -180,7 +193,7 @@ struct TextAction: View {
             .foregroundStyle(color)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.wholeLabel)
     }
 }
 
@@ -230,7 +243,7 @@ struct IconButton: View {
                 .frame(width: size, height: size)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.wholeLabel)
         .accessibilityLabel(label)
     }
 }
