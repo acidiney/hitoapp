@@ -131,3 +131,40 @@ test("removing the current browser entry selects its shuffled successor", async 
   await player.next();
   expect(player.snapshot().current).toBeNull();
 });
+
+test("shuffle and queue choices never replay a song already heard", async () => {
+  const audio = document.createElement("audio");
+  vi.spyOn(audio, "load").mockImplementation(() => {});
+  vi.spyOn(audio, "pause").mockImplementation(() => {});
+  vi.spyOn(audio, "play").mockResolvedValue();
+  const player = new Playback(audio, async () => [
+    { id: "source", ready: true },
+  ]);
+  const track = {
+    id: "same",
+    title: "Fixture",
+    artist: "Test",
+    duration_ms: 10000,
+    available: true,
+  };
+  await player.playQueue(Array(12).fill(track));
+  const entries = (await player.queuePage(0, 50)).entries.map(({ id }) => id);
+  const heard = [player.queueSnapshot().currentEntry!];
+  const listen = async (steps: number) => {
+    for (let step = 0; step < steps; step++) {
+      await player.next();
+      const entry = player.queueSnapshot().currentEntry;
+      if (!entry) return;
+      heard.push(entry);
+    }
+  };
+  await listen(3);
+  player.shuffle();
+  await listen(3);
+  const chosen = entries.find((entry) => !heard.includes(entry))!;
+  await player.selectEntry(chosen);
+  heard.push(chosen);
+  await listen(entries.length);
+  expect(heard).toHaveLength(entries.length);
+  expect(new Set(heard)).toEqual(new Set(entries));
+});
