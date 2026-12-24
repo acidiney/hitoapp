@@ -653,7 +653,7 @@ test("sign in, scan, listen across navigation, edit a playlist, and switch accou
   const assetPaused = new Promise<void>((resolve) => {
     assetRequested = resolve;
   });
-  await delayedTab.route("**/assets/app.js", async (route) => {
+  await delayedTab.route("**/assets/app.js*", async (route) => {
     assetRequested();
     await assetGate;
     await route.continue();
