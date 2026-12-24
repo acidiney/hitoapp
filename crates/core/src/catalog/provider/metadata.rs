@@ -97,12 +97,19 @@ pub(crate) async fn refresh_existing(
     })
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ProviderMetadataOrigin {
+    RecordingDetail,
+    PlaylistItem,
+}
+
 pub(crate) async fn publish(
     tx: &mut Transaction<'_, Sqlite>,
     library: &str,
     installation: &str,
     provider: &str,
     details: &ProviderRecording,
+    origin: ProviderMetadataOrigin,
 ) -> Result<ProviderMetadata> {
     let binding = bindings::adopt(tx, library, installation, details).await?;
     let owns_metadata: bool =
@@ -126,7 +133,7 @@ pub(crate) async fn publish(
     .await?;
     let observation_id =
         evidence::observe(tx, &binding, provider, release_id.as_deref(), details).await?;
-    if owns_metadata {
+    if owns_metadata && origin == ProviderMetadataOrigin::PlaylistItem {
         let existing: (Option<String>, Option<String>, bool, bool) = sqlx::query_as(
             "SELECT r.metadata_observation_id, r.release_id,
                 EXISTS(SELECT 1 FROM recording_credit_observations WHERE observation_id = r.metadata_observation_id),

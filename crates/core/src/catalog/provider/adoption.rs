@@ -104,6 +104,7 @@ impl Catalog {
             installation,
             &operation.provider,
             &details,
+            metadata::ProviderMetadataOrigin::RecordingDetail,
         )
         .await?;
         let recording = published.recording_id;
