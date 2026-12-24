@@ -5,12 +5,14 @@ public struct StoredQueue: Codable, Equatable, Sendable {
     public let index: Int
     public let position: Double
     public let context: String
+    public var heard: [String]?
 
     public struct Restored: Equatable, Sendable {
         public let tracks: [Track]
         public let index: Int
         public let position: Double
         public let context: String
+        public let heard: [String]
     }
 
     public func restore(_ found: [Track]) -> Restored? {
@@ -30,7 +32,7 @@ public struct StoredQueue: Codable, Equatable, Sendable {
         guard place >= 0, !tracks.isEmpty else { return nil }
         let length = Double(tracks[place].durationMs) / 1000
         let resumed = current == nil ? 0 : length > 0 ? min(position, length) : position
-        return Restored(tracks: tracks, index: place, position: resumed, context: context)
+        return Restored(tracks: tracks, index: place, position: resumed, context: context, heard: (heard ?? []).filter { byId[$0] != nil })
     }
 }
 
@@ -45,11 +47,12 @@ public struct QueueMemory: @unchecked Sendable {
         key = "app.hito.queue.v1.\(account)"
     }
 
-    public func save(ids: [String], index: Int, position: Double, context: String) {
+    public func save(ids: [String], index: Int, position: Double, context: String, heard: [String] = []) {
         guard ids.indices.contains(index) else { return forget() }
         let first = max(0, index - Self.lookbehind)
         let window = Array(ids[first..<min(ids.count, first + Self.limit)])
-        let stored = StoredQueue(ids: window, index: index - first, position: position.isFinite ? position : 0, context: context)
+        let kept = Set(window)
+        let stored = StoredQueue(ids: window, index: index - first, position: position.isFinite ? position : 0, context: context, heard: heard.filter(kept.contains))
         guard let data = try? JSONEncoder().encode(stored) else { return }
         defaults.set(data, forKey: key)
     }

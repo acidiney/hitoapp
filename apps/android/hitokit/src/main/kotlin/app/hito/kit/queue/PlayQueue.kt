@@ -62,6 +62,9 @@ class PlayQueue {
     var shuffled: Boolean = false
         private set
 
+    var heard: List<String> = emptyList()
+        private set
+
     var repeatMode: RepeatMode = RepeatMode.OFF
 
     private var original: List<Track> = emptyList()
@@ -96,16 +99,30 @@ class PlayQueue {
             val target = mutable.removeAt(queuedIndex)
             queued = mutable
             current = target
+            markHeard()
             return current
         }
         val listIndex = list.indexOfFirst { it.id == toId }
         if (listIndex < 0) return null
-        position = listIndex
-        current = list[listIndex]
+        if (shuffled && listIndex < position) {
+            val reordered = list.toMutableList()
+            reordered.add(position, reordered.removeAt(listIndex))
+            list = reordered
+        } else {
+            position = listIndex
+        }
+        current = list[position]
+        markHeard()
         return current
     }
 
-    fun start(tracks: List<Track>, at: Int, from: String, playlist: Playlist? = null) {
+    fun start(
+        tracks: List<Track>,
+        at: Int,
+        from: String,
+        playlist: Playlist? = null,
+        heard: List<String> = emptyList()
+    ) {
         list = tracks.toList()
         original = list
         position = if (at in tracks.indices) at else 0
@@ -114,19 +131,28 @@ class PlayQueue {
         current = list.getOrNull(position)
         context = from
         this.playlist = playlist
+        this.heard = heard
+        markHeard()
+    }
+
+    private fun markHeard() {
+        val playing = current?.id ?: return
+        heard = heard.filter { it != playing } + playing
     }
 
     fun setShuffle(on: Boolean, random: Random = Random) {
-        val active = current ?: return
+        if (current == null) return
         if (on == shuffled || position !in list.indices) return
         shuffled = on
         if (on) {
             original = list
-            val others = list.toMutableList()
-            others.removeAt(position)
-            others.shuffle(random)
-            list = listOf(active) + others
-            position = 0
+            val place = list[position]
+            val order = heard.withIndex().associate { (index, id) -> id to index }
+            val others = list.toMutableList().apply { removeAt(position) }
+            val (before, after) = others.partition { it.id in order }
+            val played = before.sortedBy { order.getValue(it.id) }
+            list = played + place + after.shuffled(random)
+            position = played.size
         } else {
             val playing = list[position]
             list = original
@@ -145,16 +171,19 @@ class PlayQueue {
             val next = queued.first()
             queued = queued.drop(1)
             current = next
+            markHeard()
             return current
         }
         if (position + 1 < list.size) {
             position += 1
         } else if (repeatMode == RepeatMode.LIST && list.isNotEmpty()) {
             position = 0
+            heard = emptyList()
         } else {
             return null
         }
         current = list[position]
+        markHeard()
         return current
     }
 
@@ -167,6 +196,7 @@ class PlayQueue {
         if (position <= 0) return null
         position -= 1
         current = list[position]
+        markHeard()
         return current
     }
 

@@ -14,13 +14,15 @@ data class StoredQueue(
     val ids: List<String>,
     val index: Int,
     val position: Double,
-    val context: String
+    val context: String,
+    val heard: List<String> = emptyList()
 ) {
     data class Restored(
         val tracks: List<Track>,
         val index: Int,
         val position: Double,
-        val context: String
+        val context: String,
+        val heard: List<String> = emptyList()
     )
 
     fun restore(found: List<Track>): Restored? {
@@ -48,7 +50,13 @@ data class StoredQueue(
             length > 0.0 -> min(position, length)
             else -> position
         }
-        return Restored(tracks = tracks, index = place, position = resumed, context = context)
+        return Restored(
+            tracks = tracks,
+            index = place,
+            position = resumed,
+            context = context,
+            heard = heard.filter { it in byId }
+        )
     }
 }
 
@@ -58,7 +66,13 @@ class QueueMemory(
 ) {
     private val key: String = "app.hito.queue.v1.$account"
 
-    fun save(ids: List<String>, index: Int, position: Double, context: String) {
+    fun save(
+        ids: List<String>,
+        index: Int,
+        position: Double,
+        context: String,
+        heard: List<String> = emptyList()
+    ) {
         if (index !in ids.indices) {
             forget()
             return
@@ -66,11 +80,13 @@ class QueueMemory(
         val first = maxOf(0, index - LOOKBEHIND)
         val end = min(ids.size, first + LIMIT)
         val window = ids.subList(first, end).toList()
+        val kept = window.toSet()
         val stored = StoredQueue(
             ids = window,
             index = index - first,
             position = if (position.isFinite()) position else 0.0,
-            context = context
+            context = context,
+            heard = heard.filter { it in kept }
         )
         val encoded = runCatching { json.encodeToString(StoredQueue.serializer(), stored) }.getOrNull() ?: return
         store.putString(key, encoded)

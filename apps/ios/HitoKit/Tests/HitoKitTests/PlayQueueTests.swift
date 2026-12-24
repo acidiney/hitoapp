@@ -261,6 +261,87 @@ import Testing
 
     var tracks: [Track] { ["a", "b", "c", "d", "e"].map(track) }
 
+    @Test func shuffleNeverBringsBackSongsAlreadyHeard() {
+        let songs = (0..<12).map { track("s\($0)") }
+        var generator = SystemRandomNumberGenerator()
+        var queue = PlayQueue()
+        queue.start(songs, at: 2, from: "Fixture Album")
+        var heard = [queue.current!.id]
+        for _ in 0..<4 { heard.append(queue.advance()!.id) }
+
+        queue.setShuffle(true, using: &generator)
+
+        #expect(queue.current?.id == "s6")
+        #expect(queue.played.map(\.id) == Array(heard.dropLast()))
+        while let next = queue.advance() { heard.append(next.id) }
+        #expect(heard.count == songs.count)
+        #expect(Set(heard) == Set(songs.map(\.id)))
+    }
+
+    @Test func turningShuffleOffAndOnKeepsHeardSongsOut() {
+        let songs = (0..<12).map { track("s\($0)") }
+        var generator = SystemRandomNumberGenerator()
+        var queue = PlayQueue()
+        queue.start(songs, at: 0, from: "Fixture Album")
+        queue.setShuffle(true, using: &generator)
+        var heard = [queue.current!.id]
+        for _ in 0..<5 { heard.append(queue.advance()!.id) }
+        queue.setShuffle(false, using: &generator)
+        queue.setShuffle(true, using: &generator)
+        while let next = queue.advance() { heard.append(next.id) }
+        #expect(heard.count == songs.count)
+        #expect(Set(heard).count == songs.count)
+    }
+
+    @Test func shufflingDuringAPlayNextSongKeepsThePlaceInTheList() {
+        var generator = SystemRandomNumberGenerator()
+        var queue = PlayQueue()
+        queue.start(Array(tracks.prefix(4)), at: 1, from: "Fixture Album")
+        queue.playNext(track("d"))
+        #expect(queue.advance()?.id == "d")
+        queue.setShuffle(true, using: &generator)
+        #expect(queue.current?.id == "d")
+        #expect(Set(queue.list.map(\.id)) == ["a", "b", "c", "d"])
+        #expect(queue.list.count == 4)
+        #expect(Set(queue.upNext.map(\.id)) == ["a", "c"])
+        queue.setShuffle(false, using: &generator)
+        #expect(queue.upNext.map(\.id) == ["c", "d"])
+    }
+
+    @Test func goingBackToAShuffledSongDoesNotReplayTheOnesAfterIt() {
+        let songs = (0..<10).map { track("s\($0)") }
+        var generator = SystemRandomNumberGenerator()
+        var queue = PlayQueue()
+        queue.start(songs, at: 0, from: "Fixture Album")
+        queue.setShuffle(true, using: &generator)
+        for _ in 0..<5 { queue.advance() }
+        let left = queue.upNext.map(\.id)
+        #expect(queue.jump(to: "s0")?.id == "s0")
+        #expect(queue.current?.id == "s0")
+        #expect(queue.upNext.map(\.id) == left)
+    }
+
+    @Test func aRepeatedListMixesEverySongAgain() {
+        var generator = SystemRandomNumberGenerator()
+        var queue = PlayQueue()
+        queue.start(Array(tracks.prefix(4)), at: 0, from: "Fixture Album")
+        queue.repeatMode = .list
+        for _ in 0..<4 { queue.advance() }
+        queue.setShuffle(true, using: &generator)
+        #expect(queue.current?.id == "a")
+        #expect(Set(queue.upNext.map(\.id)) == ["b", "c", "d"])
+    }
+
+    @Test func aRestoredQueueRemembersWhatWasHeard() {
+        var generator = SystemRandomNumberGenerator()
+        var queue = PlayQueue()
+        queue.start(Array(tracks.prefix(4)), at: 2, from: "Fixture Album", heard: ["a", "c"])
+        #expect(queue.heard == ["a", "c"])
+        queue.setShuffle(true, using: &generator)
+        #expect(queue.played.map(\.id) == ["a"])
+        #expect(Set(queue.upNext.map(\.id)) == ["b", "d"])
+    }
+
     @Test func shuffleKeepsTheCurrentTrackAndMixesOnlyWhatComesNext() {
         var queue = PlayQueue()
         queue.start(tracks, at: 1, from: "Fixture Album")
