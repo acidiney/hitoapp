@@ -7,7 +7,10 @@ import app.hito.kit.connection.ServerAddress
 import app.hito.kit.library.Track
 import app.hito.kit.playback.InMemoryKeyValueStore
 import app.hito.kit.playback.PlaybackInterruption
+import app.hito.kit.playback.StreamingQuality
 import app.hito.kit.queue.PlayQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -298,6 +301,64 @@ class HitoPlayerTest {
         player.onItemFailed(item)
         awaitState(player, HitoPlayer.State.Idle)
         assertTrue(player.notice.value?.contains("Trying the next source is off in Settings") == true)
+    }
+
+    @Test
+    fun movingToALeasedTrackSilencesTheOldOneWhileItsQualityIsConfirmed() = runTest(UnconfinedTestDispatcher()) {
+        val leases = mapOf(
+            "rec-1" to "55555555-5555-5555-5555-555555555555",
+            "rec-2" to "66666666-6666-6666-6666-666666666666"
+        )
+        val confirming = CountDownLatch(1)
+        val confirmed = CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/api/v1/source-preferences" -> MockResponse()
+                        .setBody("""{"revision":1,"fallback":true,"entries":[]}""")
+                    path.endsWith("/playback-sources") -> MockResponse()
+                        .setBody("""[{"id":"src-1","label":"Local","provider":"local","ready":true}]""")
+                    path == "/api/v1/playback/leases" -> {
+                        val body = request.body.readUtf8()
+                        val lease = leases.entries.first { body.contains(it.key) }.value
+                        MockResponse().setBody("""{"id":"$lease"}""")
+                    }
+                    request.method == "HEAD" -> {
+                        if (path.contains(leases.getValue("rec-2"))) {
+                            confirming.countDown()
+                            confirmed.await(10, TimeUnit.SECONDS)
+                        }
+                        MockResponse()
+                            .setHeader("X-Hito-Stream-Quality", "high")
+                            .setHeader("X-Hito-Stream-Start-Ms", "0")
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val store = InMemoryKeyValueStore()
+        StreamingQuality.setPreferred(StreamingQuality.HIGH, store, "acct-1")
+        val (player, engine) = newPlayer(this, store = store)
+        try {
+            player.play(listOf(track("rec-1"), track("rec-2")), at = 0, from = "Library")
+            awaitState(player, HitoPlayer.State.Playing)
+            player.onPositionTick(170.0, 180.0)
+            assertTrue(withContext(Dispatchers.IO) { confirming.await(5, TimeUnit.SECONDS) })
+
+            player.next()
+
+            assertEquals("rec-2", player.current?.id)
+            assertEquals(HitoPlayer.State.Loading, player.state.value)
+            assertNull(engine.currentItemId)
+            assertFalse(engine.isPlaying)
+        } finally {
+            confirmed.countDown()
+        }
+        awaitState(player, HitoPlayer.State.Playing)
+        assertEquals("rec-2", player.current?.id)
+        assertTrue(engine.isPlaying)
     }
 
     @Test
