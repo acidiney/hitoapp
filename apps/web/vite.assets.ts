@@ -4,7 +4,11 @@ export function assetFileNames({ names }: { names: string[] }): string {
     : "assets/app.[ext]";
 }
 
-type Emitted = { fileName: string };
+type Emitted = {
+  fileName: string;
+  imports?: string[];
+  dynamicImports?: string[];
+};
 
 export function oneStylesheet(bundle: Record<string, Emitted>): void {
   const sheets = Object.values(bundle)
@@ -17,9 +21,23 @@ export function oneStylesheet(bundle: Record<string, Emitted>): void {
   }
 }
 
-export const stylesheetGuard = {
-  name: "hito-one-stylesheet",
+export function appImportedByNothing(bundle: Record<string, Emitted>): void {
+  const importers = Object.values(bundle)
+    .filter(({ imports = [], dynamicImports = [] }) =>
+      [...imports, ...dynamicImports].includes("assets/app.js"),
+    )
+    .map((file) => file.fileName);
+  if (importers.length) {
+    throw new Error(
+      `Pages load assets/app.js with a version in its address, so an import from ${importers.join(", ")} would run the app a second time`,
+    );
+  }
+}
+
+export const pageLinksGuard = {
+  name: "hito-page-links",
   generateBundle(_options: unknown, bundle: Record<string, Emitted>) {
     oneStylesheet(bundle);
+    appImportedByNothing(bundle);
   },
 };
