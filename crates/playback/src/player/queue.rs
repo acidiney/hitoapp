@@ -58,9 +58,11 @@ impl Queue {
 
     pub fn played(&mut self) {
         self.traversal.reset_failures();
-        if let Some(entry) = self.current_entry()
-            && self.history.back() != Some(&entry)
-        {
+        let Some(entry) = self.current_entry() else {
+            return;
+        };
+        self.traversal.heard(entry);
+        if self.history.back() != Some(&entry) {
             if self.history.len() == 100_000 {
                 self.history.pop_front();
             }
@@ -114,7 +116,7 @@ impl Queue {
             }
             PlayerAction::Select { entry } => {
                 self.current = Some(self.index(entry)?);
-                self.traversal.replace(&self.entries, Some(entry));
+                self.traversal.select(entry);
             }
             PlayerAction::Append { recordings } => {
                 self.append(recordings.into_iter().map(PlayerQueueInput::from).collect())?;

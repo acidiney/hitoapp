@@ -14,6 +14,7 @@ pub(super) enum Advance {
 pub(super) struct Traversal {
     pub repeat: PlayerRepeat,
     failed: HashSet<Uuid>,
+    heard: HashSet<Uuid>,
     order: Option<Vec<Uuid>>,
     positions: HashMap<Uuid, usize>,
 }
@@ -27,7 +28,7 @@ impl Traversal {
         self.order = if self.order.is_some() {
             None
         } else {
-            Some(Self::shuffled_order(entries, current))
+            Some(self.unheard_last(entries, current))
         };
         self.reindex();
         tracing::debug!(
@@ -50,8 +51,40 @@ impl Traversal {
         order
     }
 
+    fn unheard_last(&self, entries: &[PlayerEntryRef], current: Option<Uuid>) -> Vec<Uuid> {
+        let (heard, unheard): (Vec<_>, Vec<_>) = entries
+            .iter()
+            .copied()
+            .filter(|entry| Some(entry.id) != current)
+            .partition(|entry| self.heard.contains(&entry.id));
+        let mut order = heard.iter().map(|entry| entry.id).collect::<Vec<_>>();
+        order.extend(current);
+        order.extend(Self::shuffled_order(&unheard, None));
+        order
+    }
+
+    pub fn heard(&mut self, entry: Uuid) {
+        self.heard.insert(entry);
+    }
+
+    pub fn select(&mut self, entry: Uuid) {
+        self.reset_failures();
+        let Some(order) = &mut self.order else {
+            return;
+        };
+        let (mut selected, unheard): (Vec<_>, Vec<_>) = order
+            .drain(..)
+            .filter(|id| *id != entry)
+            .partition(|id| self.heard.contains(id));
+        selected.push(entry);
+        selected.extend(unheard);
+        *order = selected;
+        self.reindex();
+    }
+
     pub fn replace(&mut self, entries: &[PlayerEntryRef], current: Option<Uuid>) {
         self.reset_failures();
+        self.heard.clear();
         if self.order.is_some() {
             self.order = Some(Self::shuffled_order(entries, current));
             self.reindex();
@@ -105,6 +138,7 @@ impl Traversal {
 
     pub fn remove(&mut self, entry: Uuid) {
         self.failed.remove(&entry);
+        self.heard.remove(&entry);
         if let Some(order) = &mut self.order {
             order.retain(|id| *id != entry);
             self.reindex();
@@ -157,7 +191,11 @@ impl Traversal {
             Advance::Requested => self.reset_failures(),
             Advance::Completed => {}
         }
-        self.following(entries, index)
+        let next = self.later(entries, index);
+        if next.is_none() && self.repeat == PlayerRepeat::All {
+            self.heard.clear();
+        }
+        next.or_else(|| self.wrapped(entries, index))
     }
 
     #[cfg(feature = "device")]
@@ -167,28 +205,31 @@ impl Traversal {
         if self.repeat == PlayerRepeat::One {
             return Some(current);
         }
-        self.following(entries, index)
+        self.later(entries, index)
+            .or_else(|| self.wrapped(entries, index))
     }
 
-    fn following(&self, entries: &[PlayerEntryRef], index: usize) -> Option<Uuid> {
-        let current = entries.get(index)?.id;
-        let index = if self.order.is_some() {
-            *self.positions.get(&current)?
-        } else {
-            index
-        };
-        let next = self
-            .entries(entries, index + 1)
-            .find(|entry| !self.failed.contains(entry));
-        next.or_else(|| {
-            (self.repeat == PlayerRepeat::All)
-                .then(|| {
-                    self.entries(entries, 0)
-                        .take(index + 1)
-                        .find(|entry| !self.failed.contains(entry))
-                })
-                .flatten()
-        })
+    fn place(&self, entries: &[PlayerEntryRef], index: usize) -> Option<usize> {
+        if self.order.is_none() {
+            return Some(index);
+        }
+        self.positions.get(&entries.get(index)?.id).copied()
+    }
+
+    fn later(&self, entries: &[PlayerEntryRef], index: usize) -> Option<Uuid> {
+        let place = self.place(entries, index)?;
+        self.entries(entries, place + 1)
+            .find(|entry| !self.failed.contains(entry))
+    }
+
+    fn wrapped(&self, entries: &[PlayerEntryRef], index: usize) -> Option<Uuid> {
+        if self.repeat != PlayerRepeat::All {
+            return None;
+        }
+        let place = self.place(entries, index)?;
+        self.entries(entries, 0)
+            .take(place + 1)
+            .find(|entry| !self.failed.contains(entry))
     }
 }
 
@@ -204,6 +245,87 @@ mod tests {
                 chapter: None,
             })
             .collect()
+    }
+
+    fn listen(
+        traversal: &mut Traversal,
+        all: &[PlayerEntryRef],
+        mut current: usize,
+        steps: usize,
+    ) -> (Vec<Uuid>, usize) {
+        let mut heard = Vec::new();
+        for _ in 0..steps {
+            let Some(next) = traversal.next(all, Some(current), Advance::Completed) else {
+                break;
+            };
+            current = all.iter().position(|entry| entry.id == next).unwrap();
+            traversal.heard(next);
+            heard.push(next);
+        }
+        (heard, current)
+    }
+
+    #[test]
+    fn turning_shuffle_on_leaves_out_what_was_already_heard() {
+        let all = entries(12);
+        let mut traversal = Traversal::default();
+        traversal.heard(all[2].id);
+        let (before, current) = listen(&mut traversal, &all, 2, 4);
+        traversal.toggle_shuffle(&all, Some(all[current].id));
+        let (after, _) = listen(&mut traversal, &all, current, all.len());
+        let visited = [vec![all[2].id], before, after].concat();
+        assert_eq!(visited.len(), all.len());
+        assert_eq!(visited.iter().collect::<HashSet<_>>().len(), all.len());
+    }
+
+    #[test]
+    fn choosing_an_entry_while_shuffled_keeps_heard_entries_out_and_skips_none() {
+        for _ in 0..20 {
+            let all = entries(12);
+            let mut traversal = Traversal::default();
+            traversal.heard(all[0].id);
+            traversal.toggle_shuffle(&all, Some(all[0].id));
+            let (before, _) = listen(&mut traversal, &all, 0, 4);
+            let chosen = (1..all.len())
+                .find(|index| !before.contains(&all[*index].id))
+                .unwrap();
+            traversal.select(all[chosen].id);
+            traversal.heard(all[chosen].id);
+            let (after, _) = listen(&mut traversal, &all, chosen, all.len());
+            let visited = [vec![all[0].id], before, vec![all[chosen].id], after].concat();
+            assert_eq!(visited.len(), all.len());
+            assert_eq!(visited.iter().collect::<HashSet<_>>().len(), all.len());
+        }
+    }
+
+    #[test]
+    fn an_entry_that_was_never_heard_still_plays_after_another_is_chosen() {
+        let all = entries(6);
+        let mut traversal = Traversal::default();
+        traversal.toggle_shuffle(&all, Some(all[0].id));
+        traversal.select(all[3].id);
+        traversal.heard(all[3].id);
+        let (after, _) = listen(&mut traversal, &all, 3, all.len());
+        assert_eq!(after.len(), all.len() - 1);
+        assert!(after.contains(&all[0].id));
+    }
+
+    #[test]
+    fn a_repeated_queue_can_mix_every_entry_again() {
+        let all = entries(6);
+        let mut traversal = Traversal {
+            repeat: PlayerRepeat::All,
+            ..Traversal::default()
+        };
+        traversal.heard(all[0].id);
+        let (_, current) = listen(&mut traversal, &all, 0, all.len());
+        assert_eq!(current, 0);
+        traversal.toggle_shuffle(&all, Some(all[0].id));
+        traversal.repeat = PlayerRepeat::Off;
+        assert_eq!(
+            listen(&mut traversal, &all, 0, all.len()).0.len(),
+            all.len() - 1
+        );
     }
 
     #[test]
