@@ -776,6 +776,9 @@ final class Player {
         duration = Double(track.durationMs) / 1000
         listed = duration
         loadArtwork(for: track)
+        engine.pause()
+        replaceItems(with: nil)
+        state = .loading
         attach(audio)
     }
 

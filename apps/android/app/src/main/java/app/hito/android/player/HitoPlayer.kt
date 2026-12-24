@@ -1424,6 +1424,9 @@ class HitoPlayer(
         _durationSec.value = trackDur
         listed = trackDur
         loadArtwork(track)
+        engine.pause()
+        engine.replaceItems(null)
+        setState(State.Loading)
         attach(audio)
     }
 
