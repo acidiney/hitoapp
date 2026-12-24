@@ -1,7 +1,11 @@
 use super::{Downloads, lease::stored_uuid};
 use crate::Result;
+use sqlx::SqliteConnection;
 use std::{future::Future, sync::atomic::Ordering, time::Instant};
 use tokio::sync::{oneshot, watch};
+
+const ENTRIES_PER_SCAN: i64 = 1000;
+const RETIREMENTS_PER_STEP: i64 = 32;
 
 #[derive(sqlx::FromRow)]
 struct Work {
@@ -83,44 +87,14 @@ impl Downloads {
         }
         let mut retired = Vec::new();
         let (count, complete) = if selected.phase == "scan" {
-            let entries: Vec<(String, Option<String>)> = sqlx::query_as(
-                "SELECT id,recording_id FROM playlist_entries
-                WHERE playlist_id=? AND deleted=0 AND id>coalesce(?,'') ORDER BY id LIMIT 32",
-            )
-            .bind(&selected.playlist_id)
-            .bind(&selected.cursor)
-            .fetch_all(&mut *tx)
-            .await?;
-            for (entry, recording) in &entries {
-                let previous_recording: Option<String> = sqlx::query_scalar(
-                    "SELECT recording_id FROM download_playlist_members WHERE retention_id=? AND entry_id=?
-                    AND recording_id IS NOT NULL AND recording_id IS NOT ?",
-                )
-                .bind(&selected.retention_id)
-                .bind(entry)
-                .bind(recording)
-                .fetch_optional(&mut *tx)
+            let (scanned, finished) = self
+                .scan_entries_on(&mut tx, &mut selected, &mut retired)
                 .await?;
-                sqlx::query("INSERT INTO download_playlist_members(retention_id,host_device,entry_id,recording_id,seen_revision,next_attempt_at)
-                    VALUES(?,?,?,?,?,CASE WHEN ? IS NOT NULL THEN 0 END)
-                    ON CONFLICT(retention_id,entry_id) DO UPDATE SET recording_id=excluded.recording_id,seen_revision=excluded.seen_revision,
-                    next_attempt_at=CASE WHEN recording_id IS excluded.recording_id THEN next_attempt_at ELSE excluded.next_attempt_at END")
-                    .bind(&selected.retention_id).bind(self.host.as_str()).bind(entry).bind(recording).bind(selected.revision).bind(recording).execute(&mut *tx).await?;
-                if let Some(previous_recording) = previous_recording
-                    && let Some(file) = self
-                        .retire_unreferenced_on(&mut tx, &selected.account_id, &previous_recording)
-                        .await?
-                {
-                    retired.push(file);
-                }
-            }
-            if entries.len() < 32 {
+            if finished {
                 selected.phase = "prune".into();
                 selected.cursor = None;
-            } else {
-                selected.cursor = entries.last().map(|(id, _)| id.clone());
             }
-            (entries.len(), false)
+            (scanned, false)
         } else {
             let mut query = sqlx::QueryBuilder::new(
                 "SELECT entry_id,recording_id FROM download_playlist_members WHERE retention_id=",
@@ -131,7 +105,9 @@ impl Downloads {
                     .push(" AND seen_revision<")
                     .push_bind(selected.revision);
             }
-            query.push(" ORDER BY seen_revision,entry_id LIMIT 32");
+            query
+                .push(" ORDER BY seen_revision,entry_id LIMIT ")
+                .push_bind(RETIREMENTS_PER_STEP);
             let entries: Vec<(String, Option<String>)> =
                 query.build_query_as().fetch_all(&mut *tx).await?;
             for (entry, recording) in &entries {
@@ -150,7 +126,7 @@ impl Downloads {
                     retired.push(file);
                 }
             }
-            (entries.len(), entries.len() < 32)
+            (entries.len(), (entries.len() as i64) < RETIREMENTS_PER_STEP)
         };
         sqlx::query("UPDATE download_playlist_work SET desired_revision=?,scan_revision=?,reconciled_revision=CASE WHEN ? THEN ? ELSE reconciled_revision END,
             phase=?,cursor=?,status=?,next_attempt_at=unixepoch()+1 WHERE retention_id=?")
@@ -164,5 +140,59 @@ impl Downloads {
         }
         tracing::debug!(retention_id = %selected.retention_id, revision = selected.revision, item_count = count, complete, "Playlist download membership reconciled");
         Ok(true)
+    }
+
+    async fn scan_entries_on(
+        &self,
+        connection: &mut SqliteConnection,
+        selected: &mut Work,
+        retired: &mut Vec<(String, String)>,
+    ) -> Result<(usize, bool)> {
+        let (mut last, found): (Option<String>, i64) = sqlx::query_as(
+            "SELECT max(id),count(*) FROM (SELECT id FROM playlist_entries
+                WHERE playlist_id=? AND deleted=0 AND id>coalesce(?,'') ORDER BY id LIMIT ?)",
+        )
+        .bind(&selected.playlist_id)
+        .bind(&selected.cursor)
+        .bind(ENTRIES_PER_SCAN)
+        .fetch_one(&mut *connection)
+        .await?;
+        let mut finished = found < ENTRIES_PER_SCAN;
+        let replaced: Vec<(String, String)> = sqlx::query_as(
+            "SELECT member.entry_id,member.recording_id FROM playlist_entries entry
+            CROSS JOIN download_playlist_members member ON member.retention_id=? AND member.entry_id=entry.id
+            WHERE entry.playlist_id=? AND entry.deleted=0 AND entry.id>coalesce(?,'') AND entry.id<=?
+                AND member.recording_id IS NOT NULL AND member.recording_id IS NOT entry.recording_id
+            ORDER BY entry.id LIMIT ?",
+        )
+        .bind(&selected.retention_id)
+        .bind(&selected.playlist_id)
+        .bind(&selected.cursor)
+        .bind(&last)
+        .bind(RETIREMENTS_PER_STEP)
+        .fetch_all(&mut *connection)
+        .await?;
+        if replaced.len() as i64 == RETIREMENTS_PER_STEP {
+            last = replaced.last().map(|(entry, _)| entry.clone());
+            finished = false;
+        }
+        let scanned = sqlx::query("INSERT INTO download_playlist_members(retention_id,host_device,entry_id,recording_id,seen_revision,next_attempt_at)
+            SELECT ?,?,id,recording_id,?,CASE WHEN recording_id IS NOT NULL THEN 0 END FROM playlist_entries
+            WHERE playlist_id=? AND deleted=0 AND id>coalesce(?,'') AND id<=? ORDER BY id
+            ON CONFLICT(retention_id,entry_id) DO UPDATE SET recording_id=excluded.recording_id,seen_revision=excluded.seen_revision,
+            next_attempt_at=CASE WHEN recording_id IS excluded.recording_id THEN next_attempt_at ELSE excluded.next_attempt_at END")
+            .bind(&selected.retention_id).bind(self.host.as_str()).bind(selected.revision)
+            .bind(&selected.playlist_id).bind(&selected.cursor).bind(&last)
+            .execute(&mut *connection).await?.rows_affected();
+        for (_, recording) in &replaced {
+            if let Some(file) = self
+                .retire_unreferenced_on(connection, &selected.account_id, recording)
+                .await?
+            {
+                retired.push(file);
+            }
+        }
+        selected.cursor = last;
+        Ok((scanned as usize, finished))
     }
 }
