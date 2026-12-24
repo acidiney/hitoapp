@@ -17,7 +17,8 @@ pub use attachment::{AttachReviewedProviderSource, ProviderCandidate, ProviderSo
 pub(crate) use bindings::MAX_PLAYBACK_BINDINGS;
 pub(crate) use metadata::publish as publish_provider_metadata;
 pub(crate) use metadata::{
-    ExistingProviderMetadata, refresh_existing as refresh_existing_provider_metadata,
+    ExistingProviderMetadata, ProviderMetadataOrigin,
+    refresh_existing as refresh_existing_provider_metadata,
 };
 pub use preparation::{
     PrepareSource, SourcePreparationPhase, SourcePreparationReceipt, SourcePreparationStatus,

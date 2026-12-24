@@ -71,6 +71,7 @@ pub(super) async fn publish(
                         installation,
                         &operation.provider,
                         &metadata,
+                        catalog::ProviderMetadataOrigin::PlaylistItem,
                     )
                     .await?;
                     crate::metadata::refresh_recording_credits(tx, &published.recording_id).await?;
