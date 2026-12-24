@@ -198,6 +198,7 @@ class ExoPlaybackEngine(
             false
         )
         .setWakeMode(C.WAKE_MODE_NETWORK)
+        .setPauseAtEndOfMediaItems(true)
         .build()
 
     private var listener: PlaybackEngine.Listener? = null
@@ -305,13 +306,12 @@ class ExoPlaybackEngine(
             notifyEngineState()
         }
 
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (reason != Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM || items.size < 2) return
+            currentHandle()?.let { listener?.onItemEnded(it) }
+        }
+
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && items.size > 1) {
-                val previous = items.firstOrNull()
-                if (previous != null && mediaItem?.mediaId != previous.id) {
-                    listener?.onItemEnded(previous)
-                }
-            }
             notifyEngineState()
         }
     }
