@@ -35,6 +35,9 @@ pub use source_choice::{
 #[path = "tests/album_anchor_work.rs"]
 mod album_anchor_work;
 #[cfg(test)]
+#[path = "tests/artist_page.rs"]
+mod artist_page;
+#[cfg(test)]
 #[path = "tests/credit_member_work.rs"]
 mod credit_member_work;
 #[cfg(test)]
