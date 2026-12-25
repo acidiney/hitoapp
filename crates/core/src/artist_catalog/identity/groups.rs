@@ -378,25 +378,6 @@ pub(in crate::artist_catalog) fn fold(text: &str) -> String {
     folded
 }
 
-#[cfg(test)]
-mod fold_tests {
-    use super::fold;
-
-    #[test]
-    fn folds_case_spacing_and_accents() {
-        assert_eq!(fold("  Björk   Guðmundsdóttir "), "bjork guðmundsdottir");
-        assert_eq!(fold("Sigur Rós"), fold("sigur  ros"));
-        assert_eq!(fold("Mötley Crüe"), "motley crue");
-        assert_eq!(fold("Beyoncé"), "beyonce");
-        assert_eq!(
-            fold("Beyonce\u{301}"),
-            "beyonce",
-            "Decomposed accents fold too"
-        );
-        assert_eq!(fold("Mo\u{308}tley Cru\u{308}e"), "motley crue");
-    }
-}
-
 fn filter_member_names(query: &mut QueryBuilder<'static, Sqlite>, actor: &Actor, terms: &str) {
     if !terms.is_empty() {
         query.push(" WHERE id IN (SELECT group_id FROM eligible WHERE artist_rowid IN (SELECT rowid FROM account_artists_fts WHERE account_artists_fts MATCH ")
@@ -494,4 +475,23 @@ pub(in crate::artist_catalog) async fn chosen_groups_by_musicbrainz_id(
         .into_iter()
         .map(|(group, identity)| (identity, group))
         .collect())
+}
+
+#[cfg(test)]
+mod fold_tests {
+    use super::fold;
+
+    #[test]
+    fn folds_case_spacing_and_accents() {
+        assert_eq!(fold("  Björk   Guðmundsdóttir "), "bjork guðmundsdottir");
+        assert_eq!(fold("Sigur Rós"), fold("sigur  ros"));
+        assert_eq!(fold("Mötley Crüe"), "motley crue");
+        assert_eq!(fold("Beyoncé"), "beyonce");
+        assert_eq!(
+            fold("Beyonce\u{301}"),
+            "beyonce",
+            "Decomposed accents fold too"
+        );
+        assert_eq!(fold("Mo\u{308}tley Cru\u{308}e"), "motley crue");
+    }
 }
