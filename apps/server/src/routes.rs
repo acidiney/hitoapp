@@ -476,10 +476,7 @@ fn application(
         .route("/playlists/{id}", get(inertia::page))
         .route("/audiobooks", get(inertia::page))
         .route("/audiobooks/{id}", get(inertia::page))
-        .nest_service(
-            "/assets",
-            tower_http::services::ServeDir::new(config.web_dir.join("assets")),
-        )
+        .merge(crate::app_assets::router(&config.web_dir))
         .merge(crate::web_assets::router())
         .merge(api)
         .fallback(inertia::fallback)

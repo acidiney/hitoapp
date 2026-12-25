@@ -249,7 +249,7 @@ The prototype mockups carry exact sizes, so the built screens are compared with 
 HITO_VISUAL_CAPTURE=1 docker compose -p <scratch-project> --profile e2e run --rm -e HITO_VISUAL_CAPTURE=1 browser npx playwright test visual-capture
 ```
 
-Mounting `apps/web/dist` over `/app/web` in the e2e server (a scratch Compose override) lets a CSS change be checked after `vite build` without rebuilding the server image. Richer music can be mounted at `/music` the same way; the default fixtures hold one track per folder.
+Mounting `apps/web/dist` over `/app/web` in the e2e server (a scratch Compose override) lets a CSS change be checked after `vite build` without rebuilding the server image. Restart the server after each build: pages link `app.js` and `app.css` with the version the server read when it started, so a browser that already has that version keeps showing it. Richer music can be mounted at `/music` the same way; the default fixtures hold one track per folder.
 
 ## Library, artist, album and playlist pages (phase 4)
 

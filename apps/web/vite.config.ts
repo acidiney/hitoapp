@@ -1,8 +1,8 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import { assetFileNames, stylesheetGuard } from "./vite.assets";
+import { assetFileNames, pageLinksGuard } from "./vite.assets";
 export default defineConfig({
-  plugins: [react(), stylesheetGuard],
+  plugins: [react(), pageLinksGuard],
   build: {
     rollupOptions: {
       input: { app: "src/app/main.tsx", "first-open": "first-open.html" },
