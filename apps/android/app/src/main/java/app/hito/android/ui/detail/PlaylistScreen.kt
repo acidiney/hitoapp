@@ -21,7 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -121,15 +121,18 @@ fun PlaylistScreen(
     var saving by remember(playlist.id) { mutableStateOf(false) }
     var editProblem by remember(playlist.id) { mutableStateOf<String?>(null) }
     var showPlaylistMenu by remember(playlist.id) { mutableStateOf(false) }
-    var menuTrack by remember(playlist.id) { mutableStateOf<Track?>(null) }
+    var menuRow by remember(playlist.id) { mutableStateOf<IndexedValue<Track>?>(null) }
 
     val ready = remember(tracks) { tracks.filter { it.isPlayable } }
-    val notReady = remember(tracks) { tracks.filter { !it.isPlayable } }
     val findable = remember(tracks) { tracks.filter { it.canFind } }
-    val shown = when (filter) {
-        PlaylistFilter.ALL -> tracks
-        PlaylistFilter.READY -> ready
-        PlaylistFilter.NOT_READY -> notReady
+    val rows = remember(tracks, filter) {
+        tracks.withIndex().filter { (_, track) ->
+            when (filter) {
+                PlaylistFilter.ALL -> true
+                PlaylistFilter.READY -> track.isPlayable
+                PlaylistFilter.NOT_READY -> !track.isPlayable
+            }
+        }
     }
 
     suspend fun load() {
@@ -157,22 +160,18 @@ fun PlaylistScreen(
         editProblem = null
     }
 
-    fun entryFor(track: Track): String? {
-        val entries = detail?.entries ?: return null
-        val index = tracks.indexOfFirst { it.id == track.id }
-        return if (index in entries.indices) entries[index].id else null
-    }
+    fun entryFor(row: IndexedValue<Track>): String? = detail?.entries?.getOrNull(row.index)?.id
 
-    fun extraFor(track: Track): List<ItemAction> =
-        if (playlist.kind == Playlist.Kind.LOCAL && entryFor(track) != null) {
+    fun extraFor(row: IndexedValue<Track>): List<ItemAction> =
+        if (playlist.kind == Playlist.Kind.LOCAL && entryFor(row) != null) {
             listOf(ItemAction.REMOVE_FROM_PLAYLIST)
         } else {
             emptyList()
         }
 
-    fun removeEntry(track: Track) {
+    fun removeEntry(row: IndexedValue<Track>) {
         val sync = model.accountSync ?: return
-        val entry = entryFor(track) ?: return
+        val entry = entryFor(row) ?: return
         scope.launch {
             try {
                 Playlists(api = sync.api).apply(
@@ -232,10 +231,7 @@ fun PlaylistScreen(
             try {
                 val found = Playback(api = currentApi).find(ids) { id, result ->
                     if (result == Playback.Finding.Found) {
-                        val index = tracks.indexOfFirst { it.id == id }
-                        if (index >= 0) {
-                            tracks = tracks.toMutableList().also { it[index] = it[index].readied() }
-                        }
+                        tracks = tracks.map { if (it.id == id) it.readied() else it }
                     }
                     finding = finding?.let { it.copy(done = it.done + 1) }
                 }
@@ -688,17 +684,22 @@ fun PlaylistScreen(
                         )
                     }
                 }
-                items(shown, key = { it.id }) { track ->
+                itemsIndexed(rows, key = { _, row -> row.index }) { shownAt, row ->
+                    val track = row.value
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(start = 16.dp, end = 8.dp)
                             .combinedClickable(
                                 onClick = {
-                                    val index = shown.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-                                    player?.play(shown, at = index, from = playlist.name, playlist = playlist)
+                                    player?.play(
+                                        rows.map { it.value },
+                                        at = shownAt,
+                                        from = playlist.name,
+                                        playlist = playlist
+                                    )
                                 },
-                                onLongClick = { menuTrack = track }
+                                onLongClick = { menuRow = row }
                             ),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -715,7 +716,7 @@ fun PlaylistScreen(
                             icon = "more-vertical",
                             label = "More actions for ${track.title}",
                             color = HitoColors.Quiet,
-                            onClick = { menuTrack = track }
+                            onClick = { menuRow = row }
                         )
                     }
                 }
@@ -734,14 +735,14 @@ fun PlaylistScreen(
         )
     }
 
-    val activeMenuTrack = menuTrack
+    val activeMenuRow = menuRow
     TrackItemMenuSheet(
-        track = activeMenuTrack,
-        onDismiss = { menuTrack = null },
-        extra = activeMenuTrack?.let { extraFor(it) } ?: emptyList(),
+        track = activeMenuRow?.value,
+        onDismiss = { menuRow = null },
+        extra = activeMenuRow?.let { extraFor(it) } ?: emptyList(),
         onAction = { action ->
-            if (action == ItemAction.REMOVE_FROM_PLAYLIST && activeMenuTrack != null) {
-                removeEntry(activeMenuTrack)
+            if (action == ItemAction.REMOVE_FROM_PLAYLIST && activeMenuRow != null) {
+                removeEntry(activeMenuRow)
             }
         }
     )
