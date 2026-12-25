@@ -5,6 +5,8 @@ import { requestJson } from "./http";
 import { log } from "./log";
 import { invalidate, invalidationsFor } from "./invalidation";
 
+const likeTimeoutMs = 15_000;
+
 function deviceId() {
   const saved = localStorage.getItem("hito-device");
   if (saved) return saved;
@@ -26,6 +28,8 @@ export async function submitChange(
   signal?: AbortSignal,
 ): Promise<Schema<"SyncReceipt">> {
   const { id: operation_id, action } = batch.operations[0];
+  const singleLike =
+    action.kind === "like_set" && batch.operations.length === 1;
   log.debug("mutation.started", {
     account_id: account,
     operation_id,
@@ -40,7 +44,8 @@ export async function submitChange(
       body: batch,
       account,
       signal,
-      keepalive: action.kind === "like_set" && batch.operations.length === 1,
+      keepalive: singleLike,
+      timeoutMs: singleLike ? likeTimeoutMs : undefined,
     });
     const acknowledged = receipt?.acknowledged;
     if (

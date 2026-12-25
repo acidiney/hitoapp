@@ -10,7 +10,14 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+  afterEach,
+  onTestFinished,
+  beforeEach,
+  expect,
+  test,
+  vi,
+} from "vitest";
 import NowPlayingLike from "../components/NowPlayingLike";
 import TrackTable, { type TrackRow } from "../components/TrackTable";
 import { TrackActionsProvider } from "../components/TrackActionsProvider";
@@ -212,6 +219,20 @@ test("a like that cannot be saved empties every heart again and says so", async 
   await sent[0].lose();
   expect(hearts()).toEqual([false, false]);
   expect(notice()).toContain("Hito cannot be reached right now");
+});
+
+test("a like nobody answers is undone after fifteen seconds and says so", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  const { sent } = connect();
+  render(rows([track()]));
+  tap();
+  await act(() => vi.advanceTimersByTimeAsync(14_000));
+  expect(hearts()).toEqual([true]);
+  await act(() => vi.advanceTimersByTimeAsync(1_000));
+  expect(sent[0].signal?.aborted).toBe(true);
+  expect(hearts()).toEqual([false]);
+  expect(notice()).not.toBe("");
 });
 
 test("the last of two quick taps is what the server keeps", async () => {
