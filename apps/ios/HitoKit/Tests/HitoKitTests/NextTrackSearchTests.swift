@@ -66,6 +66,32 @@ import Testing
         #expect(try await attempt.found() == nil)
     }
 
+    @Test func aHandedOverSearchTheServerNeverAnsweredLeavesTheTrackForAFreshSearch() async throws {
+        for problem in [HitoAPI.Problem.noAnswer, .unexpected(503), .providerBusy] {
+            let script = Script()
+            script.search.prepare(upcoming, current: "a", opening: true)
+            _ = await script.asked()
+            guard case let .searching(attempt) = script.search.take("b") else {
+                Issue.record("The running search was not handed over")
+                return
+            }
+            script.answer(.failure(problem))
+            #expect(try await attempt.found() == nil)
+        }
+    }
+
+    @Test func aHandedOverSearchThatFindsNoSourceSaysSo() async {
+        let script = Script()
+        script.search.prepare(upcoming, current: "a", opening: true)
+        _ = await script.asked()
+        guard case let .searching(attempt) = script.search.take("b") else {
+            Issue.record("The running search was not handed over")
+            return
+        }
+        script.answer(.failure(Playback.Problem.noReadySource))
+        await #expect(throws: Playback.Problem.noReadySource) { try await attempt.found() }
+    }
+
     @Test func aHandedOverSearchThatIsNoLongerWantedReturnsItsSource() async throws {
         let script = Script()
         script.search.prepare(upcoming, current: "a", opening: true)

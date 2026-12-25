@@ -14,10 +14,14 @@ public final class NextTrackSearch {
         let task: Task<AudioRequest?, any Error>
 
         public func found() async throws -> AudioRequest? {
-            try await withTaskCancellationHandler {
-                try await task.value
-            } onCancel: {
-                task.cancel()
+            do {
+                return try await withTaskCancellationHandler {
+                    try await task.value
+                } onCancel: {
+                    task.cancel()
+                }
+            } catch where Lookahead.Miss(error) == .unanswered {
+                return nil
             }
         }
     }
