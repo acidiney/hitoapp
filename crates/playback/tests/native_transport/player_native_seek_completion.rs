@@ -112,7 +112,6 @@ async fn a_seek_accepted_as_audio_finishes_applies_without_stalling_or_advancing
     assert_eq!(state.current.unwrap().recording_id.to_string(), f.recording);
     assert_eq!(state.selection, 1);
     assert!(state.desired_playing);
-    capture.after(capture.mark(), 0.1);
-    assert!(capture::energy(&capture.recent(0.05)) > 0.00001);
+    capture.audible(0.05);
     owner.close().await.unwrap();
 }
