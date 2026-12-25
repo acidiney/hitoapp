@@ -21,7 +21,7 @@ const SEEN_BATCH: usize = 256;
 
 enum Outcome {
     Unchanged(String),
-    Inspected(Result<IndexedFile>),
+    Inspected(Result<Box<IndexedFile>>),
 }
 
 impl LibraryStorage {
@@ -78,7 +78,7 @@ impl LibraryStorage {
                         }
                         Outcome::Inspected(Ok(file)) => {
                             lease.check_running()?;
-                            self.index_file(lease, &root, file).await?;
+                            self.index_file(lease, &root, *file).await?;
                             count += 1;
                         }
                         Outcome::Inspected(Err(error)) if lease.is_stopping() => return Err(error),
@@ -106,7 +106,7 @@ impl LibraryStorage {
                                 let outcome = match cached {
                                     Some(cached) if unchanged => Outcome::Unchanged(cached.source_id),
                                     cached => Outcome::Inspected(
-                                        self.inspector.inspect(root, &path, cached).await,
+                                        self.inspector.inspect(root, &path, cached).await.map(Box::new),
                                     ),
                                 };
                                 (path, outcome)

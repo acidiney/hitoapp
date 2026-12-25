@@ -72,8 +72,7 @@ impl Rescan {
         );
         config.media_tools.parallelism = 2;
         if let Some(body) = probe {
-            config.media_tools.ffprobe =
-                media_tool::script(self.directory.path(), "ffprobe", body);
+            config.media_tools.ffprobe = media_tool::script(self.directory.path(), "ffprobe", body);
         }
         self.hito = hito_core::open(config).await.unwrap();
     }
