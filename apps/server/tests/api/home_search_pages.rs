@@ -60,8 +60,10 @@ async fn home_page_reads_the_listening_summary_only_when_requested() {
     assert_eq!(home["recent_albums"], json!([]));
     assert_eq!(home["unheard"], json!([]));
     assert!(home["recently_added"].is_array());
-    assert_eq!(full["props"]["artists"]["total"], 1);
-    assert_eq!(full["props"]["artists"]["limit"], 20);
+    assert_eq!(
+        full["props"]["artists"]["items"].as_array().unwrap().len(),
+        1
+    );
 
     let partial = page(&app, "/", Some(&token), Some(("HomePage", "playlists"))).await;
     assert!(partial["props"].get("home").is_none());
@@ -115,7 +117,7 @@ async fn home_page_lists_library_artists_with_album_counts_for_album_only_credit
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(artists, &listed);
+    assert_eq!(artists, &json!({"items": listed["items"]}));
     let counts: Vec<_> = artists["items"]
         .as_array()
         .unwrap()

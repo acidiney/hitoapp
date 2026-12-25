@@ -95,7 +95,12 @@ pub struct HomePageProps {
     pub home: Option<hito_core::Home>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(required = true, nullable = false)]
-    pub artists: Option<ArtistPage>,
+    pub artists: Option<HomeArtists>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct HomeArtists {
+    pub items: Vec<hito_core::Artist>,
 }
 
 #[derive(Serialize, ToSchema)]

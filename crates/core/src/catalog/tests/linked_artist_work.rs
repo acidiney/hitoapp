@@ -3,6 +3,7 @@ use crate::{Actor, Browse, Catalog};
 use sqlx::SqlitePool;
 
 const PAGE: i64 = 20;
+const TRACKS: i64 = 10;
 const FIXED_WORK: u64 = 20_000;
 
 async fn link(pool: &SqlitePool, actor: &Actor, library: &str, artists: i64, tracks: i64) {
@@ -50,6 +51,16 @@ async fn link(pool: &SqlitePool, actor: &Actor, library: &str, artists: i64, tra
     }
 }
 
+async fn unlink_every_other_artist(pool: &SqlitePool) {
+    sqlx::query(
+        "UPDATE recording_artist_identity_choices SET retired=1
+         WHERE CAST(substr(artist_id,8) AS INTEGER)%2=1",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
 async fn first(catalog: &Catalog, actor: &Actor) -> (i64, Vec<String>) {
     let page = catalog
         .artists(
@@ -87,5 +98,40 @@ async fn listing_a_linked_artist_takes_one_pass_over_its_tracks() {
     assert!(
         large < budget,
         "Ten times the tracks took {large} VM steps after {small}; budget {budget}"
+    );
+}
+
+async fn first_artists_work(artists: i64) -> u64 {
+    let (_directory, hito, actor, library, _music) = support::library("first-artists-work").await;
+    let pool = hito.catalog.store.pool.clone();
+    link(&pool, &actor, &library, artists, TRACKS).await;
+    unlink_every_other_artist(&pool).await;
+    let meter = WorkMeter::install(&pool).await;
+    let (found, work) = meter
+        .measure(hito.catalog.first_artists(&actor, PAGE))
+        .await;
+    meter.remove(&pool).await;
+    let names: Vec<_> = found
+        .unwrap()
+        .into_iter()
+        .map(|artist| artist.name)
+        .collect();
+    let expected: Vec<_> = (0..PAGE)
+        .map(|index| format!("Artist {:06}", index * 2 + 1))
+        .collect();
+    assert_eq!(names, expected);
+    assert_eq!(first(&hito.catalog, &actor).await, (artists / 2, expected));
+    work
+}
+
+#[tokio::test]
+async fn the_first_artists_are_read_without_walking_the_library() {
+    let small = first_artists_work(60).await;
+    let large = first_artists_work(1_200).await;
+    eprintln!("First artists VM_steps artists_60={small} artists_1200={large}");
+    let budget = small + FIXED_WORK;
+    assert!(
+        large < budget,
+        "Twenty artists took {large} VM steps among 1200 after {small} among 60; budget {budget}"
     );
 }

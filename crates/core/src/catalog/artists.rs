@@ -70,9 +70,7 @@ impl Catalog {
             .build_query_scalar()
             .fetch_one(&self.store.pool)
             .await?;
-        let photos = self.provider_photos_possible(actor).await?;
-        let mut query = selected(actor, &browse, None, photos)?;
-        let items = query.build_query_as().fetch_all(&self.store.pool).await?;
+        let items = self.listed(actor, &browse).await?;
         tracing::debug!(total, offset, limit, "Artist page loaded");
         Ok(Page {
             items,
@@ -80,6 +78,23 @@ impl Catalog {
             offset,
             limit,
         })
+    }
+
+    #[tracing::instrument(level = "debug", skip_all, err(Debug), fields(account_id = actor.id()))]
+    pub async fn first_artists(&self, actor: &Actor, limit: i64) -> Result<Vec<Artist>> {
+        let browse = Browse {
+            limit: Some(limit),
+            ..Browse::default()
+        };
+        let items = self.listed(actor, &browse).await?;
+        tracing::debug!(limit, loaded = items.len(), "First artists loaded");
+        Ok(items)
+    }
+
+    async fn listed(&self, actor: &Actor, browse: &Browse) -> Result<Vec<Artist>> {
+        let photos = self.provider_photos_possible(actor).await?;
+        let mut query = selected(actor, browse, None, photos)?;
+        Ok(query.build_query_as().fetch_all(&self.store.pool).await?)
     }
 
     async fn provider_photos_possible(&self, actor: &Actor) -> Result<bool> {

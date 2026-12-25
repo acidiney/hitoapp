@@ -4938,8 +4938,11 @@ export interface components {
             played: number;
             title: string;
         };
+        HomeArtists: {
+            items: components["schemas"]["Artist"][];
+        };
         HomePageProps: components["schemas"]["SharedPageProps"] & {
-            artists: components["schemas"]["ArtistPage"];
+            artists: components["schemas"]["HomeArtists"];
             home: components["schemas"]["Home"];
         };
         HostFolderChoice: {
