@@ -235,7 +235,7 @@ final class Player {
         guard let found = try? await Library(api: api).lookup(Array(Set(stored.ids))),
               let restored = stored.restore(found), !stopped, queue.current == nil else { return }
         invalidatePrequeue()
-        queue.start(restored.tracks, at: restored.index, from: restored.context)
+        queue.start(restored.tracks, at: restored.index, from: restored.context, heard: restored.heard)
         position = restored.position
         duration = Double(restored.tracks[restored.index].durationMs) / 1000
         resumeAt = restored.position > 0 ? restored.position : nil
@@ -264,7 +264,7 @@ final class Player {
         if ids.last != current.id { ids.append(current.id) }
         let index = ids.count - 1
         ids += queue.queued.map(\.id) + queue.upNext.map(\.id)
-        memory.save(ids: ids, index: index, position: position, context: queue.context ?? "")
+        memory.save(ids: ids, index: index, position: position, context: queue.context ?? "", heard: queue.heard)
         remembered = position
     }
 

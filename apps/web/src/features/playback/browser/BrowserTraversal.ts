@@ -3,14 +3,30 @@ import type { PlaybackView } from "../model";
 export class BrowserTraversal {
   private order: number[] | null = null;
   private failed = new Set<number>();
+  private heard = new Set<number>();
 
   toggle(entries: readonly number[], current?: number) {
-    this.order = this.order ? null : this.shuffled(entries, current);
+    this.order = this.order ? null : this.unheardLast(entries, current);
     return this.order !== null;
+  }
+
+  opened(entry: number) {
+    this.heard.delete(entry);
+    this.heard.add(entry);
+  }
+
+  select(entry: number) {
+    this.resetFailures();
+    if (!this.order) return;
+    const unheard = this.order.filter(
+      (id) => id !== entry && !this.heard.has(id),
+    );
+    this.order = [...this.heardBefore(entry), entry, ...unheard];
   }
 
   reset(entries: readonly number[], current?: number) {
     this.resetFailures();
+    this.heard.clear();
     if (this.order) this.order = this.shuffled(entries, current);
   }
 
@@ -26,6 +42,7 @@ export class BrowserTraversal {
 
   remove(entry: number) {
     this.failed.delete(entry);
+    this.heard.delete(entry);
     if (!this.order) return;
     const index = this.order.indexOf(entry);
     if (index >= 0) this.order.splice(index, 1);
@@ -45,7 +62,11 @@ export class BrowserTraversal {
     if (entry === undefined) return null;
     if (reason === "failed") this.failed.add(entry);
     if (reason === "requested") this.resetFailures();
-    return this.successor(entries, current, repeat, reason === "completed");
+    if (reason === "completed" && repeat === "one") return current;
+    const following = this.following(entries, current);
+    if (following !== null || repeat !== "all") return following;
+    this.heard.clear();
+    return this.wrapped(entries, current);
   }
 
   previous(entries: readonly number[], current: number) {
@@ -62,30 +83,42 @@ export class BrowserTraversal {
     current: number,
     repeat: PlaybackView["repeat"],
   ) {
-    return this.successor(entries, current, repeat, true);
+    if (entries[current] === undefined) return null;
+    if (repeat === "one") return current;
+    const following = this.following(entries, current);
+    if (following !== null || repeat !== "all") return following;
+    return this.wrapped(entries, current);
   }
 
-  private successor(
-    entries: readonly number[],
-    current: number,
-    repeat: PlaybackView["repeat"],
-    completed: boolean,
-  ) {
-    const entry = entries[current];
-    if (entry === undefined) return null;
-    if (completed && repeat === "one") return current;
+  private following(entries: readonly number[], current: number) {
+    const place = this.place(entries, current);
+    if (place < 0) return null;
+    return this.available(entries, place + 1, (this.order ?? entries).length);
+  }
+
+  private wrapped(entries: readonly number[], current: number) {
+    return this.available(entries, 0, this.place(entries, current) + 1);
+  }
+
+  private place(entries: readonly number[], current: number) {
+    return this.order ? this.order.indexOf(entries[current]) : current;
+  }
+
+  private available(entries: readonly number[], from: number, to: number) {
     const order = this.order ?? entries;
-    const index = this.order ? this.order.indexOf(entry) : current;
-    if (index < 0) return null;
-    const found = (from: number, to: number) => {
-      for (let next = from; next < to; next++)
-        if (!this.failed.has(order[next]))
-          return this.order ? entries.indexOf(order[next]) : next;
-      return null;
-    };
-    const following = found(index + 1, order.length);
-    if (following !== null) return following;
-    return repeat === "all" ? found(0, index + 1) : null;
+    for (let next = from; next < to; next++)
+      if (!this.failed.has(order[next]))
+        return this.order ? entries.indexOf(order[next]) : next;
+    return null;
+  }
+
+  private heardBefore(entry?: number) {
+    return [...this.heard].filter((id) => id !== entry);
+  }
+
+  private unheardLast(entries: readonly number[], current?: number) {
+    const unheard = entries.filter((id) => !this.heard.has(id));
+    return [...this.heardBefore(current), ...this.shuffled(unheard, current)];
   }
 
   private shuffled(entries: readonly number[], current?: number) {

@@ -16,9 +16,22 @@ import Testing
     @Test func aSavedQueueComesBackWithItsTrackAndPosition() {
         let memory = memory()
         memory.save(ids: ["a", "b", "c"], index: 1, position: 42.5, context: "Fixture Album")
-        #expect(memory.load() == StoredQueue(ids: ["a", "b", "c"], index: 1, position: 42.5, context: "Fixture Album"))
+        #expect(memory.load() == StoredQueue(ids: ["a", "b", "c"], index: 1, position: 42.5, context: "Fixture Album", heard: []))
         memory.forget()
         #expect(memory.load() == nil)
+    }
+
+    @Test func heardSongsComeBackWithTheQueue() {
+        let memory = memory()
+        memory.save(ids: ["a", "b", "c"], index: 1, position: 0, context: "Mix", heard: ["c", "gone", "a"])
+        #expect(memory.load()?.heard == ["c", "a"])
+        #expect(memory.load()?.restore([track("a"), track("b")])?.heard == ["a"])
+    }
+
+    @Test func aQueueSavedByAnOlderVersionStillLoads() throws {
+        let saved = Data(#"{"ids":["a","b"],"index":0,"position":3,"context":"Mix"}"#.utf8)
+        let stored = try JSONDecoder().decode(StoredQueue.self, from: saved)
+        #expect(stored.restore([track("a"), track("b")])?.heard == [])
     }
 
     @Test func eachAccountKeepsItsOwnQueue() {

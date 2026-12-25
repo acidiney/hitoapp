@@ -303,6 +303,85 @@ class PlayQueueTests {
     }
 
     @Test
+    fun shuffleNeverBringsBackSongsAlreadyHeard() {
+        val songs = (0 until 12).map { track("s$it") }
+        val queue = PlayQueue()
+        queue.start(songs, at = 2, from = "Fixture Album")
+        val heard = mutableListOf(queue.current!!.id)
+        repeat(4) { heard += queue.advance()!!.id }
+
+        queue.setShuffle(true)
+
+        assertEquals("s6", queue.current?.id)
+        assertEquals(heard.dropLast(1), queue.played.map { it.id })
+        while (true) heard += (queue.advance() ?: break).id
+        assertEquals(songs.size, heard.size)
+        assertEquals(songs.map { it.id }.toSet(), heard.toSet())
+    }
+
+    @Test
+    fun turningShuffleOffAndOnKeepsHeardSongsOut() {
+        val songs = (0 until 12).map { track("s$it") }
+        val queue = PlayQueue()
+        queue.start(songs, at = 0, from = "Fixture Album")
+        queue.setShuffle(true)
+        val heard = mutableListOf(queue.current!!.id)
+        repeat(5) { heard += queue.advance()!!.id }
+        queue.setShuffle(false)
+        queue.setShuffle(true)
+        while (true) heard += (queue.advance() ?: break).id
+        assertEquals(songs.size, heard.size)
+        assertEquals(songs.size, heard.toSet().size)
+    }
+
+    @Test
+    fun shufflingDuringAPlayNextSongKeepsThePlaceInTheList() {
+        val queue = PlayQueue()
+        queue.start(listOf("a", "b", "c", "d").map(::track), at = 1, from = "Fixture Album")
+        queue.playNext(track("d"))
+        assertEquals("d", queue.advance()?.id)
+        queue.setShuffle(true)
+        assertEquals("d", queue.current?.id)
+        assertEquals(listOf("a", "b", "c", "d"), queue.list.map { it.id }.sorted())
+        assertEquals(setOf("a", "c"), queue.upNext.map { it.id }.toSet())
+        queue.setShuffle(false)
+        assertEquals(listOf("c", "d"), queue.upNext.map { it.id })
+    }
+
+    @Test
+    fun goingBackToAShuffledSongDoesNotReplayTheOnesAfterIt() {
+        val queue = PlayQueue()
+        queue.start((0 until 10).map { track("s$it") }, at = 0, from = "Fixture Album")
+        queue.setShuffle(true)
+        repeat(5) { queue.advance() }
+        val left = queue.upNext.map { it.id }
+        assertEquals("s0", queue.jump("s0")?.id)
+        assertEquals("s0", queue.current?.id)
+        assertEquals(left, queue.upNext.map { it.id })
+    }
+
+    @Test
+    fun aRepeatedListMixesEverySongAgain() {
+        val queue = PlayQueue()
+        queue.start(listOf("a", "b", "c", "d").map(::track), at = 0, from = "Fixture Album")
+        queue.repeatMode = PlayQueue.RepeatMode.LIST
+        repeat(4) { queue.advance() }
+        queue.setShuffle(true)
+        assertEquals("a", queue.current?.id)
+        assertEquals(setOf("b", "c", "d"), queue.upNext.map { it.id }.toSet())
+    }
+
+    @Test
+    fun aRestoredQueueRemembersWhatWasHeard() {
+        val queue = PlayQueue()
+        queue.start(listOf("a", "b", "c", "d").map(::track), at = 2, from = "Fixture Album", heard = listOf("a", "c"))
+        assertEquals(listOf("a", "c"), queue.heard)
+        queue.setShuffle(true)
+        assertEquals(listOf("a"), queue.played.map { it.id })
+        assertEquals(setOf("b", "d"), queue.upNext.map { it.id }.toSet())
+    }
+
+    @Test
     fun shuffleKeepsTheCurrentTrackAndMixesOnlyWhatComesNext() {
         val queue = PlayQueue()
         val five = listOf("a", "b", "c", "d", "e").map(::track)

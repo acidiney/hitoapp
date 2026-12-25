@@ -571,8 +571,9 @@ export class Playback implements Player {
   async selectEntry(entry: string) {
     this.cancelAudiobook();
     const index = this.queue.indexOf(entry);
-    if (index < 0) return;
-    this.traversal.reset(this.queue.serials(), this.queue.serialAt(index));
+    const serial = this.queue.serialAt(index);
+    if (serial === undefined) return;
+    this.traversal.select(serial);
     this.update({ error: "" });
     await this.open(index);
   }
@@ -820,6 +821,8 @@ export class Playback implements Player {
       this.traversal.reset(this.queue.serials(), this.queue.serialAt(index));
     }
     const occurrence = this.queue.at(index);
+    const serial = this.queue.serialAt(index);
+    if (serial !== undefined) this.traversal.opened(serial);
     this.openingEntry = occurrence ?? null;
     const current = occurrence?.recording;
     const prepared = this.lookahead?.claim(occurrence, this.generation) ?? null;

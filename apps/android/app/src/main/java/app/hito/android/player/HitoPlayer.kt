@@ -820,7 +820,12 @@ class HitoPlayer(
         val restored = stored.restore(found) ?: return
         if (stopped || playQueue.current != null) return
         invalidatePrequeue()
-        playQueue.start(restored.tracks, at = restored.index, from = restored.context)
+        playQueue.start(
+            restored.tracks,
+            at = restored.index,
+            from = restored.context,
+            heard = restored.heard
+        )
         syncQueueSnapshot()
         _positionSec.value = restored.position
         _durationSec.value = restored.tracks[restored.index].durationMs.toDouble() / 1000.0
@@ -864,7 +869,8 @@ class HitoPlayer(
             ids = prefix,
             index = index,
             position = _positionSec.value,
-            context = playQueue.context ?: ""
+            context = playQueue.context ?: "",
+            heard = playQueue.heard
         )
         remembered = _positionSec.value
     }

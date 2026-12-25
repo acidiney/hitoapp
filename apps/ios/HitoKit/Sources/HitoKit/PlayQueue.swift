@@ -38,6 +38,7 @@ public struct PlayQueue: Equatable, Sendable {
     public private(set) var context: String?
     public private(set) var playlist: Playlist?
     public private(set) var shuffled = false
+    public private(set) var heard: [String] = []
     public var repeatMode = RepeatMode.off
     private var original: [Track] = []
 
@@ -66,17 +67,23 @@ public struct PlayQueue: Equatable, Sendable {
     public mutating func jump(to id: String) -> Track? {
         if let index = queued.firstIndex(where: { $0.id == id }) {
             current = queued.remove(at: index)
+            markHeard()
             return current
         }
         guard let index = list.firstIndex(where: { $0.id == id }) else { return nil }
-        position = index
-        current = list[index]
+        if shuffled, index < position {
+            list.insert(list.remove(at: index), at: position)
+        } else {
+            position = index
+        }
+        current = list[position]
+        markHeard()
         return current
     }
 
     public var hasNext: Bool { !queued.isEmpty || !upNext.isEmpty || (repeatMode == .list && !list.isEmpty) }
 
-    public mutating func start(_ tracks: [Track], at index: Int, from context: String, playlist: Playlist? = nil) {
+    public mutating func start(_ tracks: [Track], at index: Int, from context: String, playlist: Playlist? = nil, heard: [String] = []) {
         list = tracks
         original = list
         position = tracks.indices.contains(index) ? index : 0
@@ -85,18 +92,30 @@ public struct PlayQueue: Equatable, Sendable {
         current = list.indices.contains(position) ? list[position] : nil
         self.context = context
         self.playlist = playlist
+        self.heard = heard
+        markHeard()
+    }
+
+    private mutating func markHeard() {
+        guard let current else { return }
+        heard.removeAll { $0 == current.id }
+        heard.append(current.id)
     }
 
     public mutating func setShuffle<Generator: RandomNumberGenerator>(_ on: Bool, using generator: inout Generator) {
-        guard on != shuffled, let current, list.indices.contains(position) else { return }
+        guard on != shuffled, current != nil, list.indices.contains(position) else { return }
         shuffled = on
         if on {
             original = list
+            let place = list[position]
             var others = list
             others.remove(at: position)
-            others.shuffle(using: &generator)
-            list = [current] + others
-            position = 0
+            let order = Dictionary(heard.enumerated().map { ($1, $0) }, uniquingKeysWith: { $1 })
+            let before = others.filter { order[$0.id] != nil }.sorted { order[$0.id, default: 0] < order[$1.id, default: 0] }
+            var after = others.filter { order[$0.id] == nil }
+            after.shuffle(using: &generator)
+            list = before + [place] + after
+            position = before.count
         } else {
             let playing = list[position]
             list = original
@@ -113,16 +132,19 @@ public struct PlayQueue: Equatable, Sendable {
         if repeatMode == .track, let current { return current }
         if !queued.isEmpty {
             current = queued.removeFirst()
+            markHeard()
             return current
         }
         if position + 1 < list.count {
             position += 1
         } else if repeatMode == .list, !list.isEmpty {
             position = 0
+            heard = []
         } else {
             return nil
         }
         current = list[position]
+        markHeard()
         return current
     }
 
@@ -138,6 +160,7 @@ public struct PlayQueue: Equatable, Sendable {
         guard position > 0 else { return nil }
         position -= 1
         current = list[position]
+        markHeard()
         return current
     }
 
