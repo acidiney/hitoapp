@@ -1,4 +1,4 @@
-use super::{Job, JobFailure, LibraryStorage, folder_types::Folder};
+use super::{Job, JobFailure, LibraryStorage, folder_types::Folder, types::FULL_SCAN};
 use crate::{Actor, Error, Result, identity::library_access};
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
@@ -69,8 +69,12 @@ pub(super) async fn queue(
     actor: &Actor,
     folder: &Folder,
 ) -> Result<String> {
-    sqlx::query("INSERT OR IGNORE INTO jobs(id, user_id, library_id, folder_id, folder_generation, kind) VALUES (?, ?, ?, ?, ?, 'scan')")
-        .bind(Uuid::new_v4().to_string()).bind(actor.id()).bind(&folder.library_id).bind(&folder.id).bind(folder.generation).execute(&mut **tx).await?;
+    sqlx::query(
+        "INSERT INTO jobs(id, user_id, library_id, folder_id, folder_generation, kind) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(folder_id) WHERE folder_id IS NOT NULL AND state IN ('queued','running')
+         DO UPDATE SET kind = excluded.kind",
+    ).bind(Uuid::new_v4().to_string()).bind(actor.id()).bind(&folder.library_id).bind(&folder.id).bind(folder.generation)
+        .bind(FULL_SCAN).execute(&mut **tx).await?;
     Ok(sqlx::query_scalar("SELECT id FROM jobs WHERE folder_id = ? AND folder_generation = ? AND state IN ('queued','running') LIMIT 1")
         .bind(&folder.id).bind(folder.generation).fetch_one(&mut **tx).await?)
 }

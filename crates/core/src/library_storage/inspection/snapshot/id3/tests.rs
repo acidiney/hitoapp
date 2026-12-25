@@ -13,6 +13,7 @@ fn control() -> Control {
         started: Instant::now(),
         timeout: Duration::from_secs(30),
         temp_dir: None,
+        settle_time: Duration::from_secs(60),
     }
 }
 

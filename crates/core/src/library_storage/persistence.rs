@@ -56,14 +56,15 @@ impl LibraryStorage {
              ON CONFLICT(id) DO UPDATE SET ready = 1",
         ).bind(&source).bind(&recording).bind(&source).bind(self.host.as_str()).execute(&mut *tx).await?;
         sqlx::query(
-            "INSERT INTO local_files(source_id, library_id, folder_id, relative_path, path, scan_root, size_bytes, file_checksum, last_scan_attempt, inspection_scheme, audio_digest)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            "INSERT INTO local_files(source_id, library_id, folder_id, relative_path, path, scan_root, size_bytes, file_checksum, last_scan_attempt, inspection_scheme, audio_digest, file_stamp)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(source_id) DO UPDATE SET path = excluded.path, size_bytes = excluded.size_bytes,
                 scan_root = excluded.scan_root, file_checksum = excluded.file_checksum, last_scan_attempt = excluded.last_scan_attempt,
-                inspection_scheme = excluded.inspection_scheme, audio_digest = excluded.audio_digest",
+                inspection_scheme = excluded.inspection_scheme, audio_digest = excluded.audio_digest,
+                file_stamp = excluded.file_stamp",
         ).bind(&source).bind(library).bind(&lease.folder.id).bind(relative).bind(path.as_ref()).bind(root.path().to_string_lossy().as_ref())
             .bind(file.size).bind(&file.checksum).bind(&lease.token).bind(AUDIO_ALGORITHM)
-            .bind(file.audio.as_ref().map(|audio| &audio.digest)).execute(&mut *tx).await?;
+            .bind(file.audio.as_ref().map(|audio| &audio.digest)).bind(&file.file_stamp).execute(&mut *tx).await?;
         observations::remember(&mut tx, &recording, &source, &release, &file).await?;
         tx.commit().await?;
         tracing::trace!(size_bytes = file.size, recording_id = %recording, source_id = %source, "Local audio indexed");

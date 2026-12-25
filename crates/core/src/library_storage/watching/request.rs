@@ -1,5 +1,5 @@
 use super::WatchCounters;
-use crate::{LibraryStorage, Result};
+use crate::{LibraryStorage, Result, library_storage::types::CHANGE_SCAN};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum ScanRequest {
@@ -65,17 +65,26 @@ impl LibraryStorage {
         let id = uuid::Uuid::new_v4().to_string();
         sqlx::query(
             "INSERT INTO jobs(id, user_id, library_id, folder_id, folder_generation, kind)
-             VALUES (?, ?, ?, ?, ?, 'scan')",
+             VALUES (?, ?, ?, ?, ?, ?)",
         )
         .bind(&id)
         .bind(owner)
         .bind(library)
         .bind(folder)
         .bind(generation)
+        .bind(CHANGE_SCAN)
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
         Ok(ScanRequest::Queued(id))
+    }
+
+    #[cfg(feature = "test-support")]
+    pub async fn notice_folder_change(&self, folder: &str) -> Result<()> {
+        let generation = self.folder_record(folder).await?.generation;
+        self.request_watched_scan(folder, generation, &WatchCounters::default())
+            .await?;
+        Ok(())
     }
 
     async fn active_scan(&self, folder: &str, generation: i64) -> Result<Option<ScanRequest>> {

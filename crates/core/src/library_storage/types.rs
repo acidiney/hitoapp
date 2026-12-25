@@ -32,6 +32,9 @@ impl JobFailure {
     }
 }
 
+pub(super) const FULL_SCAN: &str = "scan";
+pub(super) const CHANGE_SCAN: &str = "changes";
+
 pub(super) struct IndexedFile {
     pub path: PathBuf,
     pub checksum: String,
@@ -46,6 +49,7 @@ pub(super) struct IndexedFile {
     pub tag_details: Option<String>,
     pub credits: Vec<hito_plugin_sdk::CreditedArtist>,
     pub size: i64,
+    pub file_stamp: Option<String>,
 }
 
 pub(super) struct AudioEvidence {

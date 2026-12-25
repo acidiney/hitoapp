@@ -1,5 +1,12 @@
-use super::{LibraryStorage, folder_types::Folder, lease::Lease, metadata_owner};
+use super::{
+    LibraryStorage,
+    folder_types::Folder,
+    lease::Lease,
+    metadata_owner,
+    types::{CHANGE_SCAN, FULL_SCAN},
+};
 use crate::{Error, Result};
+use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
 impl LibraryStorage {
@@ -45,13 +52,13 @@ impl LibraryStorage {
 
     async fn run_job(&self, stop: tokio::sync::watch::Receiver<bool>) -> Result<bool> {
         let mut tx = self.store.pool.begin_with("BEGIN IMMEDIATE").await?;
-        let id: Option<String> = sqlx::query_scalar(
-            "SELECT j.id FROM jobs j JOIN music_folders f ON f.id = j.folder_id
+        let next: Option<(String, String)> = sqlx::query_as(
+            "SELECT j.id, j.kind FROM jobs j JOIN music_folders f ON f.id = j.folder_id
              WHERE f.host_device = ? AND f.connected = 1 AND f.bound = 1 AND j.folder_generation = f.generation
                AND (j.state = 'queued' OR (j.state = 'running' AND j.lease_until < unixepoch()))
              ORDER BY j.rowid LIMIT 1",
         ).bind(self.host.as_str()).fetch_optional(&mut *tx).await?;
-        let Some(id) = id else {
+        let Some((id, kind)) = next else {
             tx.rollback().await?;
             return Ok(false);
         };
@@ -69,9 +76,10 @@ impl LibraryStorage {
             job: id,
             token,
             folder,
+            changes_only: kind == CHANGE_SCAN,
             stop,
         };
-        tracing::info!(job_id = %lease.job, folder_id = %lease.folder.id, generation = lease.folder.generation, "Scan lease acquired");
+        tracing::info!(job_id = %lease.job, folder_id = %lease.folder.id, generation = lease.folder.generation, changes_only = lease.changes_only, "Scan lease acquired");
         let result = self.scan_folder(&lease).await;
         let outcome = if lease.is_stopping() {
             None
@@ -87,7 +95,13 @@ impl LibraryStorage {
             tx.rollback().await?;
             return Ok(true);
         }
+        let widened = lease.changes_only
+            && matches!(outcome, Some(Ok(_)))
+            && requeue_full(&mut tx, &lease).await?;
         match outcome {
+            Some(Ok(_)) if widened => {
+                tracing::info!(job_id = %lease.job, event = "scan_widened", "Full scan requested during a scan for changes");
+            }
             Some(Ok(count)) => {
                 sqlx::query("UPDATE jobs SET state = 'complete', progress = ?, lease_until = NULL, lease_token = NULL WHERE id = ? AND lease_token = ?")
                     .bind(count).bind(&lease.job).bind(&lease.token).execute(&mut *tx).await?;
@@ -98,7 +112,7 @@ impl LibraryStorage {
                     &lease.folder.library_id,
                 )
                 .await?;
-                tracing::info!(job_id = %lease.job, files_read = count, "Scan completed");
+                tracing::info!(job_id = %lease.job, files = count, "Scan completed");
             }
             Some(Err(error)) => {
                 let message = if matches!(error, Error::MediaToolsMissing) {
@@ -163,4 +177,17 @@ impl LibraryStorage {
             }
         }
     }
+}
+
+async fn requeue_full(tx: &mut Transaction<'_, Sqlite>, lease: &Lease) -> Result<bool> {
+    let widened = sqlx::query(
+        "UPDATE jobs SET state = 'queued', progress = 0, lease_until = NULL, lease_token = NULL
+         WHERE id = ? AND lease_token = ? AND kind = ?",
+    )
+    .bind(&lease.job)
+    .bind(&lease.token)
+    .bind(FULL_SCAN)
+    .execute(&mut **tx)
+    .await?;
+    Ok(widened.rows_affected() == 1)
 }

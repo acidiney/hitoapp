@@ -338,6 +338,7 @@ async fn snapshot_rows(pool: &sqlx::SqlitePool) -> Vec<(&'static str, Vec<String
                 .unwrap();
         let fields = columns
             .iter()
+            .filter(|column| *column != "file_stamp")
             .map(|column| format!("quote(\"{column}\")"))
             .collect::<Vec<_>>()
             .join(",");

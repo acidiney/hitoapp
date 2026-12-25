@@ -1,5 +1,6 @@
 mod budget;
 mod file;
+mod file_stamp;
 mod id3;
 
 pub(in crate::library_storage::inspection) use budget::PrivateCopy;
@@ -8,20 +9,27 @@ use budget::{Budget, Reservation};
 use super::ownership::Scope;
 use crate::{Error, Result, library_storage::root::Root};
 use std::{
+    fs::File,
     path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 use tokio::sync::{Semaphore, oneshot};
 
-#[derive(PartialEq)]
 pub(super) struct Snapshot {
     pub path: PathBuf,
     pub checksum: String,
     pub size: i64,
+    pub file_stamp: Option<String>,
+}
+
+impl Snapshot {
+    pub(super) fn same_content(&self, other: &Self) -> bool {
+        self.checksum == other.checksum && self.size == other.size
+    }
 }
 
 pub(super) struct MediaSnapshot {
@@ -45,6 +53,7 @@ pub(super) struct Reader {
     retirement: Option<Scope>,
     budget: Budget,
     temp_dir: Option<PathBuf>,
+    settle_time: Duration,
 }
 
 enum Mode {
@@ -65,6 +74,7 @@ struct Control {
     started: Instant,
     timeout: Duration,
     temp_dir: Option<PathBuf>,
+    settle_time: Duration,
 }
 
 impl Control {
@@ -77,13 +87,14 @@ impl Control {
 }
 
 impl Reader {
-    pub(super) fn new(temp_budget: u64, temp_dir: Option<PathBuf>) -> Self {
+    pub(super) fn new(temp_budget: u64, temp_dir: Option<PathBuf>, settle_time: Duration) -> Self {
         Self {
             slots: Arc::new(Semaphore::new(2)),
             threads: Arc::new(Semaphore::new(THREADS)),
             retirement: None,
             budget: Budget::new(temp_budget),
             temp_dir,
+            settle_time,
         }
     }
 
@@ -94,6 +105,7 @@ impl Reader {
             retirement: Some(retirement),
             budget: self.budget.clone(),
             temp_dir: self.temp_dir.clone(),
+            settle_time: self.settle_time,
         }
     }
 
@@ -150,6 +162,7 @@ impl Reader {
             started: Instant::now(),
             timeout,
             temp_dir: self.temp_dir.clone(),
+            settle_time: self.settle_time,
         };
         let _cancel = CancelOnDrop(control.cancelled.clone());
         let slots = self.slots.clone();
@@ -188,6 +201,34 @@ impl Reader {
     }
 
     async fn measure(&self, root: &Root, path: &Path, timeout: Duration) -> Result<u64> {
+        self.examine(root, path, timeout, |file| Ok(file.metadata()?.len()))
+            .await
+    }
+
+    pub(super) async fn unchanged(
+        &self,
+        root: &Root,
+        path: &Path,
+        known: &str,
+        timeout: Duration,
+    ) -> Result<bool> {
+        let known = known.to_owned();
+        let settle_time = self.settle_time;
+        self.examine(root, path, timeout, move |file| {
+            let observed = SystemTime::now();
+            let current = file_stamp::settled(&file, &file.metadata()?, observed, settle_time);
+            Ok(current == Some(known))
+        })
+        .await
+    }
+
+    async fn examine<T: Send + 'static>(
+        &self,
+        root: &Root,
+        path: &Path,
+        timeout: Duration,
+        inspect: impl FnOnce(File) -> std::io::Result<T> + Send + 'static,
+    ) -> Result<T> {
         let cancelled = Arc::new(AtomicBool::new(false));
         let _cancel = CancelOnDrop(cancelled.clone());
         let slots = self.slots.clone();
@@ -207,15 +248,14 @@ impl Reader {
             let _task = tokio::task::spawn_blocking(move || {
                 let _drive = drive;
                 let _live = live;
-                let size = if cancelled.load(Ordering::Relaxed) {
+                let outcome = if cancelled.load(Ordering::Relaxed) {
                     Err(stopped())
                 } else {
                     root.open_file(&path)
-                        .and_then(|file| file.metadata())
-                        .map(|metadata| metadata.len())
+                        .and_then(inspect)
                         .map_err(|_| unreadable())
                 };
-                let _ = finished.send(size);
+                let _ = finished.send(outcome);
             });
             result.await.map_err(|_| unreadable())?
         };

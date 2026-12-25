@@ -539,6 +539,13 @@ impl RetainedState {
             self.schema
                 .insert(name.into(), declared.get(name).unwrap().clone());
         }
+        reference.close().await.unwrap();
+        let mut reference = collection_artwork_schema::reference_108().await;
+        let declared = schema(&mut reference).await;
+        for &(_, name) in collection_artwork_schema::file_stamps_schema::REPLACED {
+            self.schema
+                .insert(name.into(), declared.get(name).unwrap().clone());
+        }
         self.schema.insert(
             "plugin_authorization_attempts".into(),
             collection_artwork_schema::plugin_authorization_native_schema::table(),
