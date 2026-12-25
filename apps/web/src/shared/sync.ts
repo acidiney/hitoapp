@@ -3,7 +3,7 @@ import { createUuid } from "./uuid";
 
 import { requestJson } from "./http";
 import { log } from "./log";
-import { invalidate, invalidationsFor } from "./invalidation";
+import { batchInvalidations, invalidate } from "./invalidation";
 
 function deviceId() {
   const saved = localStorage.getItem("hito-device");
@@ -58,9 +58,10 @@ export async function submitChange(
       operation_id,
       action: action.kind,
     });
-    for (const operation of batch.operations)
-      for (const event of invalidationsFor(operation.action))
-        invalidate(event.scope, event.id, event.change);
+    for (const event of batchInvalidations(
+      batch.operations.map((operation) => operation.action),
+    ))
+      invalidate(event.scope, event.id, event.change);
     return receipt;
   } catch (error) {
     if (!signal?.aborted)
