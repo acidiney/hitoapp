@@ -65,7 +65,7 @@ export function useInvalidationVersion(
   );
 }
 
-export function invalidationsFor(action: Schema<"Action">): Invalidation[] {
+function invalidationsFor(action: Schema<"Action">): Invalidation[] {
   const entity = action as {
     kind: string;
     recording_id?: string;
@@ -124,4 +124,20 @@ export function invalidationsFor(action: Schema<"Action">): Invalidation[] {
     default:
       return [];
   }
+}
+
+export function batchInvalidations(
+  actions: Schema<"Action">[],
+): Invalidation[] {
+  const announced = new Set<string>();
+  return actions.flatMap(invalidationsFor).filter(({ scope, id, change }) => {
+    if (change) {
+      announced.clear();
+      return true;
+    }
+    const key = keyOf(scope, id);
+    if (announced.has(key)) return false;
+    announced.add(key);
+    return true;
+  });
 }
