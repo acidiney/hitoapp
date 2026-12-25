@@ -38,6 +38,7 @@ private class FakePlaybackEngine : PlaybackEngine {
 
     private var engineListener: PlaybackEngine.Listener? = null
     val items = ArrayList<FakeItem>()
+    val staged = CountDownLatch(1)
     var playCalls = 0
     var pauseCalls = 0
     var lastSeekSeconds: Double? = null
@@ -70,6 +71,7 @@ private class FakePlaybackEngine : PlaybackEngine {
     override fun insertAfterCurrent(item: Any): Boolean {
         if (item !is FakeItem || items.isEmpty()) return false
         items.add(item)
+        staged.countDown()
         return true
     }
 
@@ -359,6 +361,46 @@ class HitoPlayerTest {
         awaitState(player, HitoPlayer.State.Playing)
         assertEquals("rec-2", player.current?.id)
         assertTrue(engine.isPlaying)
+    }
+
+    @Test
+    fun theNextSongIsPreparedBeforeTheCurrentOneEnds() = runTest(UnconfinedTestDispatcher()) {
+        val leases = mapOf(
+            "rec-1" to "77777777-7777-7777-7777-777777777777",
+            "rec-2" to "88888888-8888-8888-8888-888888888888"
+        )
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/api/v1/source-preferences" -> MockResponse()
+                        .setBody("""{"revision":1,"fallback":true,"entries":[]}""")
+                    path.endsWith("/playback-sources") -> MockResponse()
+                        .setBody("""[{"id":"src-1","label":"Local","provider":"local","ready":true}]""")
+                    path == "/api/v1/playback/leases" -> {
+                        val body = request.body.readUtf8()
+                        val lease = leases.entries.first { body.contains(it.key) }.value
+                        MockResponse().setBody("""{"id":"$lease"}""")
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val engine = FakePlaybackEngine()
+        val (player, _) = newPlayer(this, engine = engine)
+        player.play(listOf(track("rec-1"), track("rec-2")), at = 0, from = "Library")
+        awaitState(player, HitoPlayer.State.Playing)
+        val playing = engine.currentItemId
+
+        withContext(Dispatchers.IO) {
+            player.onPositionTick(170.0, 180.0)
+            assertTrue(engine.staged.await(5, TimeUnit.SECONDS))
+        }
+
+        assertEquals("rec-1", player.current?.id)
+        assertTrue(engine.currentItemId === playing)
+        assertTrue(engine.items.last().url.toString().contains(leases.getValue("rec-2")))
     }
 
     @Test

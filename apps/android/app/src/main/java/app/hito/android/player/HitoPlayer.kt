@@ -72,6 +72,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -1470,7 +1471,7 @@ class HitoPlayer(
             return
         }
         val id = UUID.randomUUID()
-        val task = scope.launch {
+        val task = scope.launch(start = CoroutineStart.LAZY) {
             while (true) {
                 val audio = try {
                     fallbackRefresh?.join()
@@ -1515,6 +1516,7 @@ class HitoPlayer(
             }
         }
         warming = task to id
+        task.start()
     }
 
     private fun stage(track: Track, audio: AudioRequest) {
