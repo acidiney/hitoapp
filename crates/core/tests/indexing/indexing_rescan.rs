@@ -8,7 +8,7 @@ use lofty::{
 };
 use sqlx::Connection;
 use std::{
-    os::unix::fs::MetadataExt,
+    os::{fd::AsRawFd, unix::fs::MetadataExt},
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -263,6 +263,52 @@ fn keeping_size_and_modified_time(path: &Path, edit: impl FnOnce()) {
     let after = std::fs::metadata(path).unwrap();
     assert_eq!(after.len(), before.len());
     assert_eq!(after.modified().unwrap(), before.modified().unwrap());
+}
+
+struct MappedFile {
+    address: *mut libc::c_void,
+    length: usize,
+}
+
+impl MappedFile {
+    fn open(path: &Path) -> Self {
+        let file = std::fs::File::options()
+            .read(true)
+            .write(true)
+            .open(path)
+            .unwrap();
+        file.sync_all().unwrap();
+        let length = file.metadata().unwrap().len() as usize;
+        let address = unsafe {
+            libc::mmap(
+                std::ptr::null_mut(),
+                length,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_SHARED,
+                file.as_raw_fd(),
+                0,
+            )
+        };
+        assert_ne!(address, libc::MAP_FAILED);
+        Self { address, length }
+    }
+
+    fn replace(&mut self, old: &str, new: &str) {
+        assert_eq!(old.len(), new.len());
+        let bytes =
+            unsafe { std::slice::from_raw_parts_mut(self.address.cast::<u8>(), self.length) };
+        let start = bytes
+            .windows(old.len())
+            .position(|window| window == old.as_bytes())
+            .unwrap();
+        bytes[start..start + new.len()].copy_from_slice(new.as_bytes());
+    }
+}
+
+impl Drop for MappedFile {
+    fn drop(&mut self) {
+        unsafe { libc::munmap(self.address, self.length) };
+    }
 }
 
 async fn share_size_and_times(first: &Path, second: &Path) {
@@ -536,6 +582,21 @@ async fn a_file_written_moments_before_its_scan_is_read_again() {
     rescan.settle().await;
     rescan.scan_after_change().await;
     assert_eq!(rescan.scan_after_change().await, scan(0, 2));
+}
+
+#[tokio::test]
+async fn a_second_write_through_a_memory_map_is_found() {
+    let rescan = Rescan::new().await;
+    let path = rescan.track("Alpha");
+    write_track(&path, "Alpha", 0);
+    let mut mapped = MappedFile::open(&path);
+    mapped.replace("Alpha", "Bravo");
+    rescan.settle().await;
+    assert_eq!(rescan.scan_by_hand().await, scan(1, 0));
+    assert_eq!(rescan.titles().await, ["Bravo"]);
+    mapped.replace("Bravo", "Delta");
+    assert_eq!(rescan.scan_after_change().await, scan(1, 0));
+    assert_eq!(rescan.titles().await, ["Delta"]);
 }
 
 #[tokio::test]
