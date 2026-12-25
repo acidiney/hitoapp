@@ -641,6 +641,11 @@ async fn assert_current_schema(connection: &mut SqliteConnection) {
         if declared.0 == "table" && declared.1 == "plugin_authorization_attempts" {
             declared.3 = Some(schema_history::plugin_authorization_native_schema::table());
         }
+        if declared.0 == "table" && declared.1 == "local_files" {
+            declared.3 = declared
+                .3
+                .map(|ddl| schema_history::file_stamps_schema::with_stamp(&ddl));
+        }
         if declared.0 == "table" && declared.1 == "users" {
             declared.3 = declared.3.map(|ddl| {
                 ddl.replacen(

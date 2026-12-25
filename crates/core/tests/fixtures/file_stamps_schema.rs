@@ -2,6 +2,14 @@ use sqlx::SqliteConnection;
 
 pub const REPLACED: &[(&str, &str)] = &[("table", "local_files")];
 
+pub fn with_stamp(ddl: &str) -> String {
+    ddl.replacen(
+        "audio_digest TEXT,",
+        "audio_digest TEXT, file_stamp TEXT,",
+        1,
+    )
+}
+
 pub async fn reference(mut connection: SqliteConnection) -> SqliteConnection {
     let before = super::schema(&mut connection).await;
     sqlx::raw_sql(include_str!("../../migrations/0108_file_stamps.sql"))
