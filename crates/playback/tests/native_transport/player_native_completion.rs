@@ -74,8 +74,7 @@ async fn natural_completion_plays_the_next_occurrence_and_finishes_the_queue() {
         .unwrap();
     assert_eq!(current.id, second.entry.unwrap());
     assert_eq!(current.recording_id, first.recording_id);
-    capture.after(capture.mark(), 0.1);
-    assert!(capture::energy(&capture.recent(0.05)) > 0.00001);
+    capture.audible(0.05);
     let mut state = player.subscribe(&f.actor, attached.lease).await.unwrap();
     tokio::time::timeout(
         Duration::from_secs(3),

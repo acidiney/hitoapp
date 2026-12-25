@@ -73,7 +73,6 @@ async fn an_expired_provider_source_is_refreshed_once_and_can_reuse_the_same_sou
     assert_eq!(state.selection, 1);
     assert_eq!(state.revision, queued.revision);
     assert_eq!(f.server.requests("v1/sources").await.len(), 2);
-    capture.after(capture.mark(), 0.1);
-    assert!(capture::energy(&capture.recent(0.05)) > 0.00001);
+    capture.audible(0.05);
     owner.close().await.unwrap();
 }

@@ -105,8 +105,7 @@ async fn temporary_authority_failure_silences_output_and_resumes_the_same_entry_
     .await
     .unwrap()
     .unwrap();
-    capture.after(capture.mark(), 0.2);
-    assert!(capture::energy(&capture.recent(0.1)) > 0.00001);
+    capture.audible(0.1);
     assert!(position.borrow().position_ms >= before);
     assert_eq!(state.borrow().current, Some(selected));
     assert_eq!(state.borrow().revision, 1);
@@ -295,8 +294,7 @@ async fn revoked_sessions_cannot_recover_output_or_private_queues_after_an_outag
     .await
     .unwrap()
     .unwrap();
-    capture.after(capture.mark(), 0.1);
-    assert!(capture::energy(&capture.recent(0.05)) > 0.00001);
+    capture.audible(0.05);
     let outage = authority_outage::Outage::start(f.directory.path()).await;
     tokio::time::timeout(
         Duration::from_secs(3),

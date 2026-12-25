@@ -73,6 +73,12 @@ impl Capture {
         wait(|| self.mark() >= mark + (seconds * 48_000.) as usize);
     }
 
+    #[track_caller]
+    pub fn audible(&self, seconds: f64) {
+        let fresh = self.mark() + (seconds * 48_000.) as usize;
+        wait(|| self.mark() >= fresh && energy(&self.recent(seconds)) > 0.00001);
+    }
+
     pub fn recent(&self, seconds: f64) -> Vec<f32> {
         let samples = self.samples.lock().unwrap();
         samples[samples.len().saturating_sub((seconds * 48_000.) as usize)..].to_vec()

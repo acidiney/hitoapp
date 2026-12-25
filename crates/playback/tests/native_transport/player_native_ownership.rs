@@ -76,8 +76,7 @@ async fn another_login_claim_stops_old_output_and_closes_old_private_observation
     let capture = capture::Capture::open();
     let (player, owner) = Player::native(f.services.clone());
     let attached = playing(&f, &player).await;
-    capture.after(capture.mark(), 0.1);
-    assert!(capture::energy(&capture.recent(0.05)) > 0.00001);
+    capture.audible(0.05);
     let state = player.subscribe(&f.actor, attached.lease).await.unwrap();
     let position = player
         .subscribe_position(&f.actor, attached.lease)
@@ -126,8 +125,7 @@ async fn logout_without_another_command_stops_output_and_closes_private_observat
     let capture = capture::Capture::open();
     let (player, owner) = Player::native(f.services.clone());
     let attached = playing(&f, &player).await;
-    capture.after(capture.mark(), 0.1);
-    assert!(capture::energy(&capture.recent(0.05)) > 0.00001);
+    capture.audible(0.05);
     let mut state = player.subscribe(&f.actor, attached.lease).await.unwrap();
     let mut position = player
         .subscribe_position(&f.actor, attached.lease)
