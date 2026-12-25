@@ -220,7 +220,7 @@ fn filters(
 }
 
 fn push_credited_to(query: &mut QueryBuilder<'_, Sqlite>, actor: &Actor, artist: &str, main: bool) {
-    query.push(" AND EXISTS (SELECT 1 FROM (");
+    query.push(" AND r.id IN (WITH credit(recording_id) AS (");
     if main {
         query
             .push("SELECT recording_id FROM account_recording_credits WHERE user_id = ")
@@ -236,9 +236,9 @@ fn push_credited_to(query: &mut QueryBuilder<'_, Sqlite>, actor: &Actor, artist:
         .push_bind(artist.to_owned())
         .push(" AND role = ")
         .push(if main { "'main'" } else { "'featured'" })
-        .push(") credit WHERE credit.recording_id = r.id OR credit.recording_id IN (SELECT grouped.recording_id FROM recording_group_members grouped WHERE grouped.user_id = ")
+        .push(") SELECT recording_id FROM credit UNION ALL SELECT grouped.canonical_id FROM credit CROSS JOIN recording_group_members grouped WHERE grouped.recording_id = credit.recording_id AND grouped.user_id = ")
         .push_bind(actor.id().to_owned())
-        .push(" AND grouped.canonical_id = r.id))");
+        .push(")");
 }
 
 pub(crate) fn scoped_terms(actor: &Actor, columns: &str, terms: &str) -> String {
