@@ -265,6 +265,27 @@ fn keeping_size_and_modified_time(path: &Path, edit: impl FnOnce()) {
     assert_eq!(after.modified().unwrap(), before.modified().unwrap());
 }
 
+async fn share_size_and_times(first: &Path, second: &Path) {
+    let modified = SystemTime::now() - Duration::from_secs(100);
+    let details = |path: &Path| {
+        let file = std::fs::metadata(path).unwrap();
+        let modified = (file.mtime(), file.mtime_nsec());
+        (file.len(), modified, (file.ctime(), file.ctime_nsec()))
+    };
+    wait_until("both files to share one change time", || {
+        for path in [first, second] {
+            std::fs::File::options()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_modified(modified)
+                .unwrap();
+        }
+        details(first) == details(second)
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn a_scan_after_a_change_reads_only_the_file_that_was_added() {
     let rescan = Rescan::with_tracks(&["Alpha", "Bravo", "Delta"]).await;
@@ -377,6 +398,7 @@ async fn a_retag_that_keeps_size_and_modified_time_is_found() {
     let before = rescan.available().await;
     let path = rescan.track("Alpha");
     keeping_size_and_modified_time(&path, || retag(&path, "Omega"));
+    rescan.settle().await;
     assert_eq!(rescan.scan_after_change().await, scan(1, 1));
     let after = rescan.available().await;
     assert_eq!(rescan.titles().await, ["Bravo", "Omega"]);
@@ -389,6 +411,7 @@ async fn different_audio_of_the_same_size_and_modified_time_is_found() {
     let before = rescan.available().await;
     let path = rescan.track("Alpha");
     keeping_size_and_modified_time(&path, || write_track(&path, "Alpha", 77));
+    rescan.settle().await;
     assert_eq!(rescan.scan_after_change().await, scan(1, 1));
     let after = rescan.available().await;
     assert_eq!(rescan.titles().await, ["Alpha", "Bravo"]);
@@ -404,6 +427,7 @@ async fn a_file_replaced_by_a_rename_is_found() {
         write_track(&replacement, "Omega", 0);
         std::fs::rename(&replacement, &path).unwrap();
     });
+    rescan.settle().await;
     assert_eq!(rescan.scan_after_change().await, scan(1, 1));
     assert_eq!(rescan.titles().await, ["Bravo", "Omega"]);
 }
@@ -425,6 +449,7 @@ async fn a_restored_older_copy_is_found() {
         .unwrap()
         .set_modified(modified)
         .unwrap();
+    rescan.settle().await;
     assert_eq!(rescan.scan_after_change().await, scan(1, 1));
     assert_eq!(rescan.titles().await, ["Alpha", "Bravo"]);
 }
@@ -441,13 +466,14 @@ async fn an_edit_through_another_hard_link_is_found_under_every_name() {
     assert_eq!(rescan.scan_by_hand().await, scan(3, 0));
     assert_eq!(rescan.scan_after_change().await, scan(0, 3));
     keeping_size_and_modified_time(&outside, || retag(&outside, "Omega"));
+    rescan.settle().await;
     assert_eq!(rescan.scan_after_change().await, scan(2, 1));
     assert_eq!(rescan.titles().await, ["Bravo", "Omega"]);
     assert_eq!(rescan.ready_sources().await, 3);
 }
 
 #[tokio::test]
-async fn files_and_albums_that_trade_places_are_read_again() {
+async fn albums_that_trade_places_are_read_again_even_with_equal_sizes_and_times() {
     let rescan = Rescan::new().await;
     let (first, second) = (rescan.music.join("first"), rescan.music.join("second"));
     for (album, title, offset) in [(&first, "Alpha", 0), (&second, "Bravo", 1)] {
@@ -455,6 +481,7 @@ async fn files_and_albums_that_trade_places_are_read_again() {
         write_track(&album.join("track.wav"), title, offset);
     }
     write_track(&rescan.track("Delta"), "Delta", 2);
+    share_size_and_times(&first.join("track.wav"), &second.join("track.wav")).await;
     rescan.settle().await;
     assert_eq!(rescan.scan_by_hand().await, scan(3, 0));
     let spare = rescan.path("spare");
@@ -532,6 +559,7 @@ async fn an_edit_during_a_scan_is_found_by_the_next_one() {
     std::fs::write(&resume, b"").unwrap();
     assert!(running.await.unwrap().unwrap());
     assert_eq!(rescan.latest_state().await, "complete");
+    rescan.settle().await;
     rescan.scan_after_change().await;
     assert_eq!(rescan.titles().await, ["Bravo", "Gamma", "Omega"]);
 }
