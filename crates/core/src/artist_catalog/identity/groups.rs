@@ -411,6 +411,14 @@ fn bounds(offset: Option<i64>, limit: Option<i64>) -> (i64, i64) {
     )
 }
 
+fn current_choice() -> String {
+    format!(
+        "choice.retired=0 AND choice.association_id IS NOT NULL
+            AND r.metadata_observation_id=choice.observation_id AND personal.artist_operation_id IS choice.artist_operation_id
+            AND EXISTS (SELECT 1 FROM recording_artist_associations assoc WHERE assoc.id=choice.association_id AND {LINKED})"
+    )
+}
+
 pub(in crate::artist_catalog) fn current_choices() -> String {
     current_choices_joined("")
 }
@@ -424,64 +432,40 @@ pub(in crate::artist_catalog) fn current_choices_joined(extra_join: &str) -> Str
         JOIN account_artists artist ON artist.user_id=credit.user_id AND artist.id=credit.artist_id AND artist.library_id=r.library_id
         {extra_join}
         LEFT JOIN personal_recording_metadata personal ON personal.recording_id=r.id AND personal.user_id=choice.user_id
-        WHERE choice.retired=0 AND choice.association_id IS NOT NULL
-            AND r.metadata_observation_id=choice.observation_id AND personal.artist_operation_id IS choice.artist_operation_id
-            AND EXISTS (SELECT 1 FROM recording_artist_associations assoc WHERE assoc.id=choice.association_id AND {LINKED})
-            AND choice.user_id="
+        WHERE {current}
+            AND choice.user_id=",
+        current = current_choice(),
     )
 }
 
-#[derive(Clone, Copy)]
-pub(crate) struct CreditAlias(&'static str);
-
-impl CreditAlias {
-    pub(crate) const fn new(alias: &'static str) -> Self {
-        Self(alias)
-    }
-}
-
-pub(crate) struct ChosenRecordings(QueryBuilder<'static, Sqlite>);
-
-impl ChosenRecordings {
-    pub(crate) fn new(actor: &Actor) -> Self {
-        let mut query = QueryBuilder::new(format!(
-            "WITH chosen AS MATERIALIZED (SELECT choice.recording_id,choice.artist_id {}",
-            current_choices()
-        ));
-        query.push_bind(actor.id().to_owned()).push(")");
-        Self(query)
-    }
-
-    pub(crate) fn exclude_represented(&mut self, credit: CreditAlias) {
-        let credit = credit.0;
-        self.0.push(format!(
-            " AND NOT (EXISTS (SELECT 1 FROM chosen WHERE chosen.artist_id={credit}.id)
-            AND NOT EXISTS (SELECT 1 FROM account_recording_credits rc
+pub(crate) fn exclude_represented(
+    query: &mut QueryBuilder<'static, Sqlite>,
+    actor: &Actor,
+    credit: &'static str,
+) {
+    query
+        .push(" AND NOT (EXISTS (SELECT 1 FROM recording_artist_identity_choices own WHERE own.user_id=")
+        .push_bind(actor.id().to_owned())
+        .push(format!(
+            ") AND NOT EXISTS (SELECT 1 FROM account_recording_credits rc
                 WHERE rc.user_id={credit}.user_id AND rc.artist_id={credit}.id
-                AND NOT EXISTS (SELECT 1 FROM chosen WHERE chosen.recording_id=rc.recording_id))
-            AND NOT EXISTS (SELECT 1 FROM account_artist_releases ar
+                AND NOT EXISTS (SELECT 1 FROM recording_artist_identity_choices choice
+                    JOIN recordings r ON r.id=choice.recording_id
+                    LEFT JOIN personal_recording_metadata personal ON personal.recording_id=r.id AND personal.user_id=choice.user_id
+                    WHERE choice.user_id=rc.user_id AND choice.recording_id=rc.recording_id AND choice.artist_id=rc.artist_id
+                    AND r.library_id={credit}.library_id AND {current}))
+            AND EXISTS (SELECT 1 FROM account_recording_credits rc
+                WHERE rc.user_id={credit}.user_id AND rc.artist_id={credit}.id)
+            AND NOT EXISTS (SELECT ar.release_id FROM account_artist_releases ar
                 WHERE ar.user_id={credit}.user_id AND ar.artist_id={credit}.id
-                AND NOT EXISTS (SELECT 1 FROM chosen k WHERE k.artist_id={credit}.id
-                    AND (EXISTS (SELECT 1 FROM sources source JOIN source_metadata m ON m.source_id=source.id
-                            WHERE source.recording_id=k.recording_id AND m.release_id=ar.release_id)
-                        OR EXISTS (SELECT 1 FROM provider_release_appearances p
-                            WHERE p.recording_id=k.recording_id AND p.release_id=ar.release_id)))))"
+                EXCEPT SELECT m.release_id FROM account_recording_credits rc
+                JOIN sources source ON source.recording_id=rc.recording_id JOIN source_metadata m ON m.source_id=source.id
+                WHERE rc.user_id={credit}.user_id AND rc.artist_id={credit}.id
+                EXCEPT SELECT p.release_id FROM account_recording_credits rc
+                JOIN provider_release_appearances p ON p.recording_id=rc.recording_id
+                WHERE rc.user_id={credit}.user_id AND rc.artist_id={credit}.id))",
+            current = current_choice(),
         ));
-    }
-}
-
-impl std::ops::Deref for ChosenRecordings {
-    type Target = QueryBuilder<'static, Sqlite>;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl std::ops::DerefMut for ChosenRecordings {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
-    }
 }
 
 pub(in crate::artist_catalog) async fn chosen_groups_by_musicbrainz_id(

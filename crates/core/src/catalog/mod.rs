@@ -46,6 +46,9 @@ mod genre_work;
 #[cfg(test)]
 #[path = "tests/group_work.rs"]
 mod group_work;
+#[cfg(test)]
+#[path = "tests/linked_artist_work.rs"]
+mod linked_artist_work;
 mod playback_sources;
 #[cfg(test)]
 #[path = "tests/release_query_work.rs"]

@@ -22,7 +22,7 @@ pub use changes::{
     ArtistIdentityChangeKind, ArtistIdentityChangeReceipt, SplitArtistIdentityGroup,
     SplitDestination, UndoArtistIdentityChange,
 };
-pub(crate) use groups::{ChosenRecordings, CreditAlias};
+pub(crate) use groups::exclude_represented;
 pub(crate) use member_choices::retire_changed as retire_member_choices;
 pub use types::*;
 

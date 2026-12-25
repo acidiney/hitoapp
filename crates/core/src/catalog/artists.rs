@@ -1,7 +1,8 @@
 use super::{Browse, Catalog, CatalogSort, Page, Recording, Release, Search};
-use crate::artist_catalog::identity::{ChosenRecordings, CreditAlias};
+use crate::artist_catalog::identity::exclude_represented;
 use crate::{Actor, Error, Result};
 use serde::Serialize;
+use sqlx::{QueryBuilder, Sqlite};
 use utoipa::ToSchema;
 
 #[derive(Serialize, sqlx::FromRow, ToSchema)]
@@ -57,17 +58,14 @@ const SUMMARY_HEAD: &str = "), associations AS (
 const SUMMARY_TAIL: &str = " AS provider_photo
     FROM counts c ORDER BY ";
 
-const ACCOUNT_ARTIST: CreditAlias = CreditAlias::new("c");
-
 impl Catalog {
     #[tracing::instrument(level = "debug", skip_all, err(Debug), fields(account_id = actor.id()))]
     pub async fn artists(&self, actor: &Actor, browse: Browse) -> Result<Page<Artist>> {
         let (offset, limit) = browse.bounds();
-        let mut count = ChosenRecordings::new(actor);
-        count.push(" SELECT count(*) FROM account_artists c");
+        let mut count = QueryBuilder::new("SELECT count(*) FROM account_artists c");
         browse.filter(&mut count, actor, "c", "account_artists_fts", "name")?;
         count.push(HAS_CREDITS);
-        count.exclude_represented(ACCOUNT_ARTIST);
+        exclude_represented(&mut count, actor, "c");
         let total = count
             .build_query_scalar()
             .fetch_one(&self.store.pool)
@@ -151,7 +149,7 @@ fn selected(
     browse: &Browse,
     id: Option<&str>,
     photos: bool,
-) -> Result<ChosenRecordings> {
+) -> Result<QueryBuilder<'static, Sqlite>> {
     let sort = browse.sort.unwrap_or_default();
     if sort == CatalogSort::Year {
         return Err(Error::Invalid("Artists cannot be sorted by year".into()));
@@ -161,14 +159,15 @@ fn selected(
             "Artists cannot be sorted by album or duration".into(),
         ));
     }
-    let mut query = ChosenRecordings::new(actor);
-    query.push(", selected AS (SELECT c.*, c.rowid AS added_rank FROM account_artists c");
+    let mut query = QueryBuilder::new(
+        "WITH selected AS (SELECT c.*, c.rowid AS added_rank FROM account_artists c",
+    );
     browse.filter(&mut query, actor, "c", "account_artists_fts", "name")?;
     query.push(HAS_CREDITS);
     if let Some(id) = id {
         query.push(" AND c.id = ").push_bind(id.to_owned());
     } else {
-        query.exclude_represented(ACCOUNT_ARTIST);
+        exclude_represented(&mut query, actor, "c");
         let (offset, limit) = browse.bounds();
         query
             .push(" ORDER BY ")
