@@ -15,10 +15,6 @@
   display: flex;
   align-items: center;
 }
-.auth-logo img {
-  width: 87px;
-  height: 19px;
-}
 .auth-form {
   width: 360px;
   max-width: 100%;
@@ -269,6 +265,9 @@
   }
   .auth-logo {
     position: static;
+  }
+  .auth-logo img {
+    height: 40px;
   }
   .auth-form,
   .auth-form[data-mode="setup"] {
