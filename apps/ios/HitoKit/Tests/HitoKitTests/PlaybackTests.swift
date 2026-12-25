@@ -245,10 +245,51 @@ import Testing
         do {
             _ = try await playback(fake).acquire("r1")
         } catch {
-            #expect(upcoming.missed("r1", Lookahead.Miss(error)) == nil)
+            #expect(upcoming.missed("r1", Lookahead.Miss(error)) == 2)
         }
-        #expect(upcoming.target(["r1", "r2"]) == nil)
+        #expect(upcoming.target(["r1", "r2"]) == "r1")
         #expect(upcoming.passing(["r1", "r2"], on: .ended) == 0)
+    }
+
+    @Test func locatingATrackThatAlreadyHasASourceDoesNotSearchOrTakeALease() async throws {
+        let fake = FakeServer(routes: ["GET /api/v1/recordings/r1/playback-sources": .json(200, sources)])
+        try await playback(fake).locate("r1")
+        #expect(fake.requests.map(\.line) == ["GET /api/v1/recordings/r1/playback-sources"])
+    }
+
+    @Test func locatingATrackWithoutASourceSearchesWithoutTakingALease() async throws {
+        let none = #"[{"id":"s0","recording_id":"r1","provider":"youtube","label":"YouTube","ready":false,"can_prepare":true}]"#
+        let found = FakeServer(routes: [
+            "GET /api/v1/recordings/r1/playback-sources": .json(200, none),
+            "POST /api/v1/recordings/r1/sources/resolve": .json(200, #"{"outcome":"ready","sources":[]}"#),
+        ])
+        try await playback(found).locate("r1")
+        #expect(found.requests.map(\.line) == ["GET /api/v1/recordings/r1/playback-sources", "POST /api/v1/recordings/r1/sources/resolve"])
+
+        let missing = FakeServer(routes: [
+            "GET /api/v1/recordings/r1/playback-sources": .json(200, none),
+            "POST /api/v1/recordings/r1/sources/resolve": .json(200, #"{"outcome":"provider_unavailable","sources":[]}"#),
+        ])
+        await #expect(throws: Playback.Problem.notFound("The music service didn't answer", retryable: true)) {
+            try await playback(missing).locate("r1")
+        }
+    }
+
+    @Test func aSourceToAvoidIsUsedAgainOnlyWhenNothingElsePlays() async throws {
+        let both = FakeServer(routes: [
+            "GET /api/v1/recordings/r1/playback-sources": .json(200, sources),
+            "POST /api/v1/playback/leases": .json(200, lease),
+        ])
+        #expect(try await playback(both).acquire("r1", avoiding: ["s1"], allowingSourceFallback: true).sourceId == "s2")
+
+        let one = #"[{"id":"s1","recording_id":"r1","provider":"local","label":"Local file","ready":true,"can_prepare":false}]"#
+        let only = FakeServer(routes: [
+            "GET /api/v1/recordings/r1/playback-sources": .json(200, one),
+            "POST /api/v1/recordings/r1/sources/resolve": .json(200, #"{"outcome":"not_found","sources":[]}"#),
+            "POST /api/v1/playback/leases": .json(200, lease),
+        ])
+        #expect(try await playback(only).acquire("r1", avoiding: ["s1"], allowingSourceFallback: true).sourceId == "s1")
+        #expect(try await playback(only).acquire("r1", avoiding: ["s1"], allowingSourceFallback: false).sourceId == "s1")
     }
 
     @Test func renewingAnExistingLeasePropagatesServerOutages() async {

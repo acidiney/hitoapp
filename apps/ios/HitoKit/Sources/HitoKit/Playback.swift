@@ -197,6 +197,23 @@ public struct Playback: Sendable {
         }
     }
 
+    public func acquire(_ recordingId: String, avoiding failed: Set<String>, allowingSourceFallback: Bool) async throws -> AudioRequest {
+        guard !failed.isEmpty else { return try await acquire(recordingId, allowingSourceFallback: allowingSourceFallback) }
+        do {
+            return try await acquire(recordingId, skipping: failed, allowingSourceFallback: allowingSourceFallback)
+        } catch is Problem {
+            return try await acquire(recordingId, allowingSourceFallback: allowingSourceFallback)
+        }
+    }
+
+    public func locate(_ recordingId: String) async throws {
+        if try await listed(recordingId).contains(where: \.ready) { return }
+        let lookup = try await lookup(recordingId, request: UUID())
+        if case let .notFound(reason) = lookup.finding {
+            throw Problem.notFound(reason, retryable: lookup.retryable)
+        }
+    }
+
     public func prepare(_ recordingId: String, skipping tried: Set<String> = [], allowingSourceFallback: Bool = true) async throws -> AudioRequest {
         var attempted = tried
         return try await prepare(recordingId, allowingSourceFallback: allowingSourceFallback, attempted: &attempted)

@@ -54,6 +54,17 @@ import Testing
         #expect(ahead.passing(upcoming, on: .ended) == upcoming.count)
     }
 
+    @Test func aServerThatDoesNotAnswerIsAskedAgainThreeTimesAndTheTrackIsNeverPassed() {
+        var ahead = Lookahead()
+        for wait in [2.0, 5, 10] {
+            #expect(ahead.missed("b", .unanswered) == wait)
+            #expect(ahead.target(upcoming) == "b")
+        }
+        #expect(ahead.missed("b", .unanswered) == nil)
+        #expect(ahead.target(upcoming) == nil)
+        #expect(ahead.passing(upcoming, on: .ended) == 0)
+    }
+
     @Test func aFailureThatIsNotAMissingSourceStopsLookingAheadAndLeavesTheTrackForTheEnd() {
         var ahead = Lookahead()
         #expect(ahead.missed("b", .inconclusive) == nil)
@@ -72,10 +83,11 @@ import Testing
         #expect(Lookahead.Miss(Playback.Problem.notFound("No source found", retryable: true)) == .noSource(retryable: true))
         #expect(Lookahead.Miss(Playback.Problem.notFound("No service knows this track", retryable: false)) == .noSource(retryable: false))
         #expect(Lookahead.Miss(Playback.Problem.noReadySource) == .noSource(retryable: false))
-        #expect(Lookahead.Miss(HitoAPI.Problem.noAnswer) == .inconclusive)
+        #expect(Lookahead.Miss(HitoAPI.Problem.noAnswer) == .unanswered)
         #expect(Lookahead.Miss(HitoAPI.Problem.refused(500)) == .inconclusive)
-        #expect(Lookahead.Miss(HitoAPI.Problem.unexpected(503)) == .inconclusive)
-        #expect(Lookahead.Miss(HitoAPI.Problem.refused(429)) == .inconclusive)
+        #expect(Lookahead.Miss(HitoAPI.Problem.unexpected(503)) == .unanswered)
+        #expect(Lookahead.Miss(HitoAPI.Problem.refused(429)) == .unanswered)
+        #expect(Lookahead.Miss(HitoAPI.Problem.providerBusy) == .unanswered)
         #expect(Lookahead.Miss(HitoAPI.Problem.signedOut) == .inconclusive)
         #expect(Lookahead.Miss(HitoAPI.Problem.locked) == .inconclusive)
         #expect(Lookahead.Miss(HitoAPI.Problem.certificate) == .inconclusive)

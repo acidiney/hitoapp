@@ -96,17 +96,24 @@ final class Player {
     private var artworkTask: Task<Void, Never>?
     private var stopped = false
     private var remoteTargets: [(MPRemoteCommand, Any)] = []
-    private var warm: (trackId: String, audio: AudioRequest)?
-    private var warming: (task: Task<Void, Never>, id: UUID)?
+    @ObservationIgnored private lazy var nextTrack = NextTrackSearch(
+        locate: { [playback] track in try await playback.locate(track) },
+        open: { [weak self, playback] track, failed in
+            let fallback = await self?.settledFallback() ?? true
+            return try await playback.acquire(track, avoiding: failed, allowingSourceFallback: fallback)
+        },
+        release: { [playback] audio in await playback.release(audio.leaseId) },
+        report: { [weak self] event in self?.nextTrackReported(event) }
+    )
     private var queueRevision: UInt64 = 0
     private var prequeueContext: PrequeueContext?
     private var prequeueTask: Task<Void, Never>?
     private var prequeued: PrequeuedItem?
+    private var prequeuedStatus: NSKeyValueObservation?
     private var handoffStarting: ObjectIdentifier?
-    private var lookahead = Lookahead()
     private var failureWalk = PlayQueue.FailureWalk()
     private var lastProgress: Double?
-    private static let warmLead: Double = 30
+    private static let openLead: Double = 30
     private(set) var stalls = StallWatch()
     private var deadline: Task<Void, Never>?
     private var engineStatus: NSKeyValueObservation?
@@ -228,6 +235,11 @@ final class Player {
             guard let order = try? await SourceOrder(api: api).load(), !Task.isCancelled else { return }
             self?.fallbackEnabled = order.fallback
         }
+    }
+
+    private func settledFallback() async -> Bool {
+        await fallbackRefresh?.value
+        return fallbackEnabled
     }
 
     func restore() async {
@@ -369,8 +381,8 @@ final class Player {
         resumeAt = nil
         if let following = queue.following,
            handoff(to: following, completedItem: currentIdentity, reason: .chosen) { return }
-        let warmTarget = prequeued?.item.status == .failed ? nil : queue.following?.id
-        invalidatePrequeue(preservingWarmFor: warmTarget)
+        let kept = prequeued?.item.status == .failed ? nil : queue.following?.id
+        invalidatePrequeue(keeping: kept)
         guard let track = moveOn(.chosen).next else { return }
         load(track)
     }
@@ -390,7 +402,7 @@ final class Player {
     func seek(to seconds: Double, reopeningFinishedTrack: Bool = true) {
         guard !stopped else { return }
         if reopeningFinishedTrack { checkpoint.resume() }
-        invalidatePrequeue()
+        invalidatePrequeue(keeping: queue.following?.id)
         position = seconds
         if interruption.isInterrupted {
             resumeAt = seconds
@@ -640,7 +652,6 @@ final class Player {
         announcing = nil
         pace.want(Announcement(queue: queue, playing: false), at: .now)
         invalidatePrequeue()
-        dropWarm()
         engine.pause()
         replaceItems(with: nil)
         releaseLease()
@@ -663,7 +674,7 @@ final class Player {
         guard !stopped else { return }
         failureWalk.reset()
         lastProgress = nil
-        invalidatePrequeue(preservingWarmFor: track?.id)
+        invalidatePrequeue(keeping: track?.id)
         settle()
         checkpoint.waitingForNewItem()
         defer { remember() }
@@ -721,14 +732,18 @@ final class Player {
             return
         }
         handoffStarting = nil
-        lookahead = Lookahead()
-        if let warm, warm.trackId == track.id, tried.isEmpty {
-            self.warm = nil
+        let taken = tried.isEmpty ? nextTrack.take(track.id) : nil
+        nextTrack.close()
+        var running: NextTrackSearch.Attempt?
+        switch taken {
+        case let .opened(audio):
             log.info("player.prewarm_used")
-            startWarm(track, audio: warm.audio)
-            return
+            return startWarm(track, audio: audio)
+        case let .searching(attempt):
+            log.info("player.prewarm_joined")
+            running = attempt
+        case nil: break
         }
-        dropWarm()
         replaceItems(with: nil)
         releaseLease()
         state = .loading
@@ -740,11 +755,20 @@ final class Player {
         engine.pause()
         publish()
         loadArtwork(for: track)
-        loading = Task { [weak self, playback, tried] in
+        loading = Task { [weak self, playback, tried, running] in
             do {
+                let found = try await running?.found()
                 await self?.fallbackRefresh?.value
-                guard let self, !Task.isCancelled else { return }
-                let audio = try await playback.acquire(track.id, skipping: tried, allowingSourceFallback: self.fallbackEnabled)
+                guard let self, !Task.isCancelled else {
+                    if let found { await playback.release(found.leaseId) }
+                    return
+                }
+                let audio: AudioRequest
+                if let found {
+                    audio = found
+                } else {
+                    audio = try await playback.acquire(track.id, skipping: tried, allowingSourceFallback: self.fallbackEnabled)
+                }
                 guard !Task.isCancelled else {
                     await playback.release(audio.leaseId)
                     return
@@ -782,71 +806,28 @@ final class Player {
         attach(audio)
     }
 
-    private func dropWarm() {
-        warming?.task.cancel()
-        warming = nil
-        guard let warm else { return }
-        self.warm = nil
-        Task { [playback] in await playback.release(warm.audio.leaseId) }
-    }
-
-    private var lookaheadTarget: String? { lookahead.target(queue.upcoming.map(\.id)) }
-
-    private func prewarm(remaining: Double) {
+    private func prepareNext(remaining: Double?) {
         let quality = StreamingQuality.preferred(account: account)
         let qualityChanged = prequeueContext.map { $0.quality != quality } == true ||
             prequeued.map { $0.context.quality != quality } == true
         if qualityChanged {
             invalidatePrequeue()
         }
-        let target = lookaheadTarget
-        if let warm, warm.trackId != target { dropWarm() }
-        guard state == .playing, remaining <= Self.warmLead, warming == nil, warm == nil,
-              prequeueContext == nil, prequeued == nil,
-              let target, target != queue.current?.id else { return }
-        let id = UUID()
-        let task = Task { [weak self, playback] in
-            while true {
-                let audio: AudioRequest
-                do {
-                    await self?.fallbackRefresh?.value
-                    guard let self, self.warming?.id == id, !Task.isCancelled else { return }
-                    audio = try await playback.acquire(target, allowingSourceFallback: self.fallbackEnabled)
-                } catch {
-                    guard let self, self.warming?.id == id, !Task.isCancelled else { return }
-                    if let problem = error as? HitoAPI.Problem, self.handleSessionFailure(problem) {
-                        self.warming = nil
-                        return
-                    }
-                    guard let wait = self.lookahead.missed(target, Lookahead.Miss(error)) else {
-                        self.warming = nil
-                        self.log.info("player.prewarm_missed")
-                        return
-                    }
-                    self.log.info("player.prewarm_retry")
-                    try? await Task.sleep(for: .seconds(wait))
-                    continue
-                }
-                guard let self, self.warming?.id == id else {
-                    Task { await playback.release(audio.leaseId) }
-                    return
-                }
-                self.warming = nil
-                guard !Task.isCancelled, self.lookaheadTarget == target else {
-                    Task { await playback.release(audio.leaseId) }
-                    return
-                }
-                self.lookahead.found(target)
-                if let following = self.queue.following, following.id == target {
-                    self.stage(following, audio: audio)
-                } else {
-                    self.warm = (target, audio)
-                }
-                self.log.info("player.prewarmed")
-                return
-            }
+        guard state == .playing, prequeueContext == nil, prequeued == nil else { return }
+        let opening = remaining.map { $0 <= Self.openLead } ?? false
+        nextTrack.prepare(queue.upcoming.map(\.id), current: queue.current?.id, opening: opening)
+        guard opening, let following = queue.following, let audio = nextTrack.opened(for: following.id) else { return }
+        stage(following, audio: audio)
+    }
+
+    private func nextTrackReported(_ event: NextTrackSearch.Event) {
+        switch event {
+        case .located: log.info("player.next_located")
+        case .opened: log.info("player.prewarmed")
+        case .retrying: log.info("player.prewarm_retry")
+        case .missed: log.info("player.prewarm_missed")
+        case let .refused(problem): _ = handleSessionFailure(problem)
         }
-        warming = (task, id)
     }
 
     private func stage(_ track: Track, audio: AudioRequest) {
@@ -857,7 +838,7 @@ final class Player {
         guard prequeued == nil, prequeueContext == nil,
               queue.current != nil, let currentID = queue.current?.id,
               queue.following?.id == track.id, let currentItem = engine.currentItem else {
-            warm = (track.id, audio)
+            nextTrack.hold(track.id, audio)
             return
         }
         let context = PrequeueContext(
@@ -878,15 +859,15 @@ final class Player {
                 guard let self, !Task.isCancelled, !self.stopped, self.prequeueContext?.id == context.id else { return }
                 if self.handleSessionFailure(problem) { return }
                 self.log.info("player.next_item_quality_inconclusive")
-                _ = self.lookahead.missed(context.target.id, .inconclusive)
-                self.invalidatePrequeue(resetLookahead: false)
+                self.invalidatePrequeue(forgetting: false)
+                self.nextTrack.missed(context.target.id, problem)
                 return
             } catch is CancellationError {
                 return
             } catch {
                 guard let self, !Task.isCancelled, !self.stopped, self.prequeueContext?.id == context.id else { return }
-                _ = self.lookahead.missed(context.target.id, .inconclusive)
-                self.invalidatePrequeue(resetLookahead: false)
+                self.invalidatePrequeue(forgetting: false)
+                self.nextTrack.missed(context.target.id, error)
                 return
             }
             guard let self, !Task.isCancelled else { return }
@@ -897,8 +878,8 @@ final class Player {
             }
             guard let cookie = audio.sessionCookie(for: choice.url, api: self.api) else {
                 self.log.error("player.next_item_auth_scope_rejected")
-                _ = self.lookahead.missed(context.target.id, .inconclusive)
-                self.invalidatePrequeue(resetLookahead: false)
+                self.invalidatePrequeue(forgetting: false)
+                self.nextTrack.missed(context.target.id, HitoAPI.Problem.refused(403))
                 return
             }
             let asset = AVURLAsset(url: choice.url, options: [AVURLAssetHTTPCookiesKey: [cookie]])
@@ -909,10 +890,25 @@ final class Player {
             }
             self.engine.insert(item, after: current)
             self.prequeued = PrequeuedItem(context: context, choice: choice, item: item)
+            self.prequeuedStatus = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+                guard item.status == .failed else { return }
+                let identity = ObjectIdentifier(item)
+                Task { @MainActor in self?.prequeuedFailed(identity) }
+            }
             self.prequeueContext = nil
             self.prequeueTask = nil
             self.log.info("player.next_item_staged quality=\(choice.quality.rawValue, privacy: .public)")
         }
+    }
+
+    private func prequeuedFailed(_ item: ObjectIdentifier) {
+        guard let prequeued, ObjectIdentifier(prequeued.item) == item else { return }
+        log.info("player.next_item_failed")
+        queueRevision &+= 1
+        self.prequeued = nil
+        prequeuedStatus = nil
+        engine.remove(prequeued.item)
+        nextTrack.reject(prequeued.context.target.id, prequeued.context.audio)
     }
 
     private func isCurrent(_ context: PrequeueContext) -> Bool {
@@ -924,31 +920,20 @@ final class Player {
             StreamingQuality.preferred(account: account) == context.quality
     }
 
-    private func invalidatePrequeue(resetLookahead: Bool = true, preservingWarmFor trackID: String? = nil) {
+    private func invalidatePrequeue(forgetting: Bool = true, keeping trackID: String? = nil) {
         queueRevision &+= 1
         prequeueTask?.cancel()
         prequeueTask = nil
-        if let context = prequeueContext {
-            prequeueContext = nil
-            if let trackID, context.target.id == trackID {
-                warm = (trackID, context.audio)
-            } else {
-                Task { [playback] in await playback.release(context.audio.leaseId) }
-            }
-        }
+        let context = prequeueContext ?? prequeued?.context
+        prequeueContext = nil
+        prequeuedStatus = nil
         if let prequeued {
             self.prequeued = nil
             engine.remove(prequeued.item)
-            if let trackID, prequeued.context.target.id == trackID {
-                warm = (trackID, prequeued.context.audio)
-            } else {
-                Task { [playback] in await playback.release(prequeued.context.audio.leaseId) }
-            }
         }
-        warming?.task.cancel()
-        warming = nil
-        if warm?.trackId != trackID { dropWarm() }
-        if resetLookahead { lookahead = Lookahead() }
+        if let context { nextTrack.hold(context.target.id, context.audio) }
+        nextTrack.keep(trackID)
+        if forgetting { nextTrack.forget() }
     }
 
     private func handoff(to track: Track, completedItem: ObjectIdentifier?, reason: HandoffReason) -> Bool {
@@ -969,6 +954,7 @@ final class Player {
         settle()
         queueRevision &+= 1
         self.prequeued = nil
+        prequeuedStatus = nil
         engine.advanceToNextItem()
         guard currentIdentity == ObjectIdentifier(prequeued.item) else {
             engine.remove(prequeued.item)
@@ -1009,7 +995,7 @@ final class Player {
         listed = duration
         notice = staged.choice.fallback
         refreshFallback()
-        lookahead = Lookahead()
+        nextTrack.close()
         stalls = StallWatch()
         deadline?.cancel()
         deadline = nil
@@ -1039,7 +1025,7 @@ final class Player {
 
     private func moveOn(_ move: Lookahead.Move) -> (next: Track?, passed: [Track]) {
         let upcoming = queue.upcoming
-        let passing = lookahead.passing(upcoming.map(\.id), on: move)
+        let passing = nextTrack.passing(upcoming.map(\.id), on: move)
         guard passing < upcoming.count || passing == 0 else { return (nil, upcoming) }
         for _ in 0..<passing { queue.advance() }
         return (queue.advance(), Array(upcoming.prefix(passing)))
@@ -1403,7 +1389,7 @@ final class Player {
     }
 
     private func skip(_ track: Track, because reason: String) {
-        invalidatePrequeue(preservingWarmFor: queue.following?.id)
+        invalidatePrequeue(keeping: queue.following?.id)
         notice = reason
         resumeAt = nil
         passes = RetryPasses()
@@ -1433,8 +1419,8 @@ final class Player {
         if let following = queue.following,
            handoff(to: following, completedItem: item, reason: .ended) { return }
         let move = moveOn(.ended)
-        let warmTarget = prequeued?.item.status == .failed ? nil : move.next?.id
-        invalidatePrequeue(resetLookahead: false, preservingWarmFor: warmTarget)
+        let kept = prequeued?.item.status == .failed ? nil : move.next?.id
+        invalidatePrequeue(forgetting: false, keeping: kept)
         if let following = move.next {
             load(following)
         } else {
@@ -1538,10 +1524,11 @@ final class Player {
         } else if streamQuality != .original, listed > 0 {
             stream = listed
         } else {
+            prepareNext(remaining: nil)
             return
         }
         duration = PlaybackClock.length(stream: stream, listed: listed)
-        prewarm(remaining: duration - seconds)
+        prepareNext(remaining: duration - seconds)
         if abs(seconds - remembered) >= 5 { remember() }
         if state == .playing, let id = heardId, let at = checkpoint.observe(seconds) { report(id, at) }
         if state == .playing, PlaybackClock.pastTheEnd(at: seconds, length: duration, stream: stream) {
