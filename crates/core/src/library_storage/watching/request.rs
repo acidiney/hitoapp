@@ -78,6 +78,14 @@ impl LibraryStorage {
         Ok(ScanRequest::Queued(id))
     }
 
+    #[cfg(feature = "test-support")]
+    pub async fn notice_folder_change(&self, folder: &str) -> Result<()> {
+        let generation = self.folder_record(folder).await?.generation;
+        self.request_watched_scan(folder, generation, &WatchCounters::default())
+            .await?;
+        Ok(())
+    }
+
     async fn active_scan(&self, folder: &str, generation: i64) -> Result<Option<ScanRequest>> {
         let active: Option<(String, String, bool)> = sqlx::query_as(
             "SELECT j.id, j.state, j.lease_until IS NULL OR j.lease_until < unixepoch()
