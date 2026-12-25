@@ -35,12 +35,11 @@ pub struct ArtistDetail {
 
 const HAS_CREDITS: &str = " AND (EXISTS (SELECT 1 FROM account_artist_releases ar WHERE ar.user_id = c.user_id AND ar.artist_id = c.id) OR EXISTS (SELECT 1 FROM account_recording_credits rc WHERE rc.user_id = c.user_id AND rc.artist_id = c.id) OR EXISTS (SELECT 1 FROM account_recording_credit_members m WHERE m.user_id = c.user_id AND m.artist_id = c.id))";
 
-const SUMMARY_HEAD: &str = "), associations AS (
-    SELECT c.user_id, c.id AS artist_id, appearance.release_id FROM selected c
-    CROSS JOIN account_artist_releases appearance ON appearance.user_id = c.user_id AND appearance.artist_id = c.id
-), counts AS (
-    SELECT c.user_id, c.id, c.library_id, c.name, c.added_rank, count(DISTINCT ar.release_id) AS release_count, min(ar.release_id) AS cover_release
-    FROM selected c LEFT JOIN associations ar ON ar.user_id = c.user_id AND ar.artist_id = c.id GROUP BY c.id
+const SUMMARY_HEAD: &str = "), counts AS MATERIALIZED (
+    SELECT c.user_id, c.id, c.library_id, c.name, c.added_rank,
+        (SELECT count(DISTINCT release_id) FROM (SELECT ar.release_id FROM account_artist_releases ar WHERE ar.user_id = c.user_id AND ar.artist_id = c.id LIMIT -1)) AS release_count,
+        (SELECT ar.release_id FROM account_artist_releases ar WHERE ar.user_id = c.user_id AND ar.artist_id = c.id ORDER BY ar.release_id LIMIT 1) AS cover_release
+    FROM selected c
 ) SELECT c.id, c.library_id, c.name, c.release_count,
     (SELECT count(DISTINCT recording_id) FROM (
         SELECT rc.recording_id FROM account_recording_credits rc WHERE rc.user_id = c.user_id AND rc.artist_id = c.id
