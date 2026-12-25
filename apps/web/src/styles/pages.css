@@ -340,17 +340,17 @@
   gap: 6px;
   min-width: 0;
 }
-.release-card:has(section[aria-label="Editions"]) {
+.release-card:has(section.edition-panel) {
   grid-column: 1 / -1;
   display: grid;
   grid-template-columns: subgrid;
   align-content: start;
   row-gap: 6px;
 }
-.release-card:has(section[aria-label="Editions"]) > * {
+.release-card:has(section.edition-panel) > * {
   grid-column: 1;
 }
-.release-card:has(section[aria-label="Editions"]) > .edition-panel {
+.release-card:has(section.edition-panel) > .edition-panel {
   grid-column: 1 / -1;
   margin-top: 14px;
   padding-top: 16px;
