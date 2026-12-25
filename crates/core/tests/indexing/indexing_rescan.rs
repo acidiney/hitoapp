@@ -374,6 +374,7 @@ async fn the_folder_watcher_leads_to_a_scan_that_reads_only_the_new_file() {
         rescan.music.clone(),
         HostDeviceId::new("rescan").unwrap(),
     );
+    config.media_tools.file_settle_time = SETTLE_TIME;
     config.folder_watching = FolderWatchSettings {
         debounce: Duration::from_millis(50),
         ..FolderWatchSettings::default()
