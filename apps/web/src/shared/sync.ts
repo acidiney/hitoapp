@@ -40,6 +40,7 @@ export async function submitChange(
       body: batch,
       account,
       signal,
+      keepalive: action.kind === "like_set" && batch.operations.length === 1,
     });
     const acknowledged = receipt?.acknowledged;
     if (

@@ -26,6 +26,7 @@ type RequestOptions = {
   signal?: AbortSignal;
   cache?: RequestCache;
   errorBody?: boolean;
+  keepalive?: boolean;
   timeoutMs?: number;
 };
 
@@ -74,6 +75,7 @@ export async function request(path: string, options: RequestOptions) {
       credentials: "same-origin",
       signal,
       cache: options.cache,
+      keepalive: options.keepalive,
       headers: {
         "content-type": options.file
           ? "application/octet-stream"

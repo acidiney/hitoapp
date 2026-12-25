@@ -21,7 +21,12 @@ import type { Track } from "../model";
 
 let player: Playback;
 const change = vi.hoisted(() => vi.fn(async () => {}));
-const router = vi.hoisted(() => ({ visit: vi.fn(), reload: vi.fn() }));
+const router = vi.hoisted(() => ({
+  visit: vi.fn(),
+  reload: vi.fn(),
+  on: () => () => {},
+  restore: vi.fn(),
+}));
 vi.mock("../components/PlaybackProvider", () => ({ usePlayer: () => player }));
 vi.mock("../../artwork/components/Artwork", () => ({ default: () => null }));
 vi.mock("../../../shared/sync", () => ({ change }));

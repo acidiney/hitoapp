@@ -18,7 +18,12 @@ import { QueueMedia, queueTrack } from "../fixtures/browserQueueMedia";
 import type { Track } from "../model";
 
 let player: Playback;
-const router = vi.hoisted(() => ({ visit: vi.fn(), reload: vi.fn() }));
+const router = vi.hoisted(() => ({
+  visit: vi.fn(),
+  reload: vi.fn(),
+  on: () => () => {},
+  restore: vi.fn(),
+}));
 vi.mock("../components/PlaybackProvider", () => ({ usePlayer: () => player }));
 vi.mock("../../artwork/components/Artwork", () => ({ default: () => null }));
 vi.mock("../../../shared/sync", () => ({ change: vi.fn(async () => {}) }));

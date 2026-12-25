@@ -1,22 +1,22 @@
 import { Heart } from "lucide-react";
 import type { Track } from "../model";
-import { useToggleLike } from "../hooks/useToggleLike";
+import { useLike } from "../hooks/useLike";
 import { useTrackActions } from "./TrackActionsProvider";
 
 export default function NowPlayingLike({ track }: { track: Track }) {
   const actions = useTrackActions();
-  const toggle = useToggleLike(
+  const { liked, toggle } = useLike(
+    track,
     actions?.mutate ?? (async () => ({ ok: false }) as never),
   );
   if (!actions) return null;
-  const liked = track.liked ?? false;
   return (
     <button
       type="button"
       className="np-like"
       aria-label={`${liked ? "Unlike" : "Like"} ${track.title}`}
       aria-pressed={liked}
-      onClick={() => void toggle({ id: track.id, liked })}
+      onClick={() => void toggle()}
     >
       <Heart
         size={22}

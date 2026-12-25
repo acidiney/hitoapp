@@ -2,7 +2,7 @@ import type { Schema } from "../../../shared/schema";
 import type { ReactNode } from "react";
 import { Heart } from "lucide-react";
 import type { Mutate } from "../../../shared/hooks/useMutation";
-import { useToggleLike } from "../hooks/useToggleLike";
+import { useLike } from "../hooks/useLike";
 import type { ActionMenuItem } from "../../../shared/ui/ActionMenu";
 import TrackRowMenu from "./TrackRowMenu";
 import type { TrackRow } from "./TrackTable";
@@ -32,17 +32,17 @@ export default function TrackRowActions({
   mutate: Mutate;
   onMutationAccepted?: (action: Schema<"Action">) => void;
 }) {
-  const toggleLike = useToggleLike(mutate);
+  const { liked, toggle } = useLike(track, mutate, onMutationAccepted);
   return (
     <div className="track-actions">
       {liking && (
         <button
-          className={`icon-button ${track.liked ? "selected" : ""}`.trim()}
-          aria-label={`${track.liked ? "Unlike" : "Like"} ${track.title}`}
-          aria-pressed={track.liked}
-          onClick={() => void toggleLike(track, onMutationAccepted)}
+          className={`icon-button ${liked ? "selected" : ""}`.trim()}
+          aria-label={`${liked ? "Unlike" : "Like"} ${track.title}`}
+          aria-pressed={liked}
+          onClick={() => void toggle()}
         >
-          <Heart size={17} fill={track.liked ? "currentColor" : "none"} />
+          <Heart size={17} fill={liked ? "currentColor" : "none"} />
         </button>
       )}
       {children}

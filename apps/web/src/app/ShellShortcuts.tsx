@@ -5,7 +5,7 @@ import { usePlayer } from "../features/playback/components/PlaybackProvider";
 import { useTrackActions } from "../features/playback/components/TrackActionsProvider";
 import { requestNowPlaying } from "../features/playback/nowPlayingRequests";
 import { useMute } from "../features/playback/hooks/useMute";
-import { useToggleLike } from "../features/playback/hooks/useToggleLike";
+import { useLike } from "../features/playback/hooks/useLike";
 import { PHONE_QUERY, useMediaQuery } from "../shared/hooks/useMediaQuery";
 import { toggleQueuePanel } from "../features/playback/queuePanelState";
 import { toggleQueueSheet } from "../features/playback/queueSheetState";
@@ -32,11 +32,11 @@ export default function ShellShortcuts({
 }) {
   const player = usePlayer();
   const actions = useTrackActions();
-  const toggleLike = useToggleLike(actions?.mutate ?? noMutation);
   const current = useSyncExternalStore(
     player.subscribe,
     () => player.snapshot().current,
   );
+  const like = useLike(current, noMutation);
   const [singleKeys, setSingleKeys] = useSingleKeyShortcuts();
   const toggleMute = useMute();
   const phone = useMediaQuery(PHONE_QUERY);
@@ -55,7 +55,7 @@ export default function ShellShortcuts({
     else if (command === "library") router.visit("/library");
     else if (command === "plugins") router.visit("/settings?section=plugins");
     else if (command === "mute") toggleMute();
-    else if (command === "like" && current && actions) void toggleLike(current);
+    else if (command === "like" && current && actions) void like.toggle();
   };
   useEffect(() => {
     let chord = false;

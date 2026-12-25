@@ -1,5 +1,4 @@
 import type { Schema } from "../../../shared/schema";
-import { useState } from "react";
 import { Heart, ListPlus, Plus } from "lucide-react";
 import ActionMenu from "../../../shared/ui/ActionMenu";
 import Button from "../../../shared/ui/Button";
@@ -8,12 +7,13 @@ import { useNotice } from "../../../shared/ui/Notices";
 import { createUuid } from "../../../shared/uuid";
 import { useArtwork } from "../../artwork/components/ArtworkProvider";
 import { usePlayer } from "../../playback/components/PlaybackProvider";
+import { useLike } from "../../playback/hooks/useLike";
 import type { Track } from "../../playback/model";
 
 export default function TrackActions({
   account,
   track,
-  liked: initiallyLiked,
+  liked: listed,
   playlists,
 }: {
   account: string;
@@ -23,23 +23,13 @@ export default function TrackActions({
 }) {
   const player = usePlayer();
   const notice = useNotice();
-  const { mutate, pending } = useMutation(account);
-  const [liked, setLiked] = useState(initiallyLiked);
+  const { mutate } = useMutation(account);
+  const { liked, toggle } = useLike({ id: track.id, liked: listed }, mutate);
   const artwork = useArtwork("recording", track.id);
   const retryable =
     artwork.imageFailed &&
     ["ready", "failed", "cancelled", "unavailable"].includes(artwork.phase);
   const editable = playlists.filter((list) => list.kind === "local");
-
-  async function toggleLike() {
-    const next = !liked;
-    const result = await mutate({
-      kind: "like_set",
-      recording_id: track.id,
-      liked: next,
-    });
-    if (result.ok) setLiked(next);
-  }
 
   async function addToPlaylist(playlist: Schema<"Playlist">) {
     const result = await mutate({
@@ -57,9 +47,8 @@ export default function TrackActions({
       <Button
         className="track-icon-action"
         pressed={liked}
-        disabled={pending}
         aria-label={`${liked ? "Unlike" : "Like"} ${track.title}`}
-        onClick={() => void toggleLike()}
+        onClick={() => void toggle()}
       >
         <Heart
           size={18}

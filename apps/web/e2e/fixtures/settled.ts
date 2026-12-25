@@ -47,3 +47,14 @@ export async function networkQuiet(page: Page, timeoutMs = 30_000) {
     page.off("requestfailed", finished);
   }
 }
+
+export async function likeSaved(page: Page, press: () => Promise<void>) {
+  const answered = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/v1/sync" &&
+      (response.request().postData() ?? "").includes('"like_set"'),
+  );
+  await press();
+  const status = (await answered).status();
+  if (status !== 200) throw new Error(`The like was answered with ${status}`);
+}
