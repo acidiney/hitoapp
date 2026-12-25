@@ -46,6 +46,7 @@ export class QueuePersistence {
   private saving = false;
   private dirty = false;
   private stopped = false;
+  private unrestored = false;
 
   constructor(
     private readonly player: PersistedPlayer,
@@ -68,11 +69,13 @@ export class QueuePersistence {
       removeStoredQueue(this.storage, this.account);
       return;
     }
+    this.unrestored = true;
     const found = await this.lookup(
       [...new Set(stored.entries.map((entry) => entry.id))],
       signal,
     );
     if (signal.aborted) return;
+    this.unrestored = false;
     const byId = new Map(found.map((track) => [track.id, track]));
     const queue: PlaybackQueueInput[] = [];
     let index = -1;
@@ -153,9 +156,10 @@ export class QueuePersistence {
     const view = this.player.queueSnapshot();
     const index = view.currentIndex;
     if (view.total === 0 || index === null) {
-      this.forget();
+      if (!this.unrestored) this.forget();
       return;
     }
+    this.unrestored = false;
     const first = Math.max(0, index - STORED_QUEUE_LOOKBEHIND);
     const page = await this.player.queuePage(first, STORED_QUEUE_LIMIT);
     if (this.stopped) return;

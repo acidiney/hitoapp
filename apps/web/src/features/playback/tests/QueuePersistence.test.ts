@@ -255,6 +255,39 @@ test("a lookup that cannot be made keeps the stored queue for the next load", as
   startedAgain();
 });
 
+test("leaving the page after a failed restore keeps the stored queue", async () => {
+  const first = playback();
+  const stop = new QueuePersistence(first.player, "alice").start();
+  await first.player.playQueue(tracks, 1);
+  await vi.waitFor(() => expect(stored("alice")).not.toBeNull());
+  stop();
+  const saved = stored("alice");
+
+  const second = playback();
+  const persistence = new QueuePersistence(second.player, "alice", {
+    lookup: async () => {
+      throw new Error("offline");
+    },
+  });
+  await expect(
+    persistence.restore(new AbortController().signal),
+  ).rejects.toThrow("offline");
+  const stopAgain = persistence.start();
+  window.dispatchEvent(new Event("pagehide"));
+  await settled();
+  expect(stored("alice")).toBe(saved);
+
+  await second.player.playQueue([queueTrack("fresh", "Fresh")]);
+  await vi.waitFor(() =>
+    expect(
+      parseStoredQueue(stored("alice"))?.entries.map((entry) => entry.id),
+    ).toEqual(["fresh"]),
+  );
+  second.player.clear();
+  await vi.waitFor(() => expect(stored("alice")).toBeNull());
+  stopAgain();
+});
+
 test("a queue started before the restore finishes is not replaced", async () => {
   const first = playback();
   const stop = new QueuePersistence(first.player, "alice").start();
