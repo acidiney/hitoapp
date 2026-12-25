@@ -146,7 +146,7 @@ impl Catalog {
             "account_releases_fts",
             "{title artist}",
         )?;
-        filter_artist(&mut count, &browse);
+        filter_artist(&mut count, actor, &browse);
         count.push(HAS_ENTRIES);
         let total = count
             .build_query_scalar()
@@ -307,9 +307,14 @@ fn summary_order(sort: CatalogSort) -> Result<&'static str> {
     })
 }
 
-fn filter_artist(query: &mut QueryBuilder<'_, Sqlite>, browse: &Browse) {
+fn filter_artist(query: &mut QueryBuilder<'_, Sqlite>, actor: &Actor, browse: &Browse) {
     if let Some(artist) = &browse.artist {
-        query.push(" AND EXISTS (SELECT 1 FROM account_artist_releases ar WHERE ar.user_id = a.user_id AND ar.release_id = a.id AND ar.artist_id = ").push_bind(artist.clone()).push(")");
+        query
+            .push(" AND a.id IN (SELECT release_id FROM account_artist_releases WHERE user_id = ")
+            .push_bind(actor.id().to_owned())
+            .push(" AND artist_id = ")
+            .push_bind(artist.clone())
+            .push(")");
     }
 }
 
@@ -393,7 +398,7 @@ pub(crate) fn selected(
         "account_releases_fts",
         "{title artist}",
     )?;
-    filter_artist(&mut query, browse);
+    filter_artist(&mut query, actor, browse);
     query.push(HAS_ENTRIES);
     if let Some(id) = id {
         query.push(" AND a.id = ").push_bind(id.to_owned());
