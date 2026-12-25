@@ -9,9 +9,11 @@ pub struct MediaTools {
     pub parallelism: usize,
     pub temp_budget: u64,
     pub temp_dir: Option<PathBuf>,
+    pub file_settle_time: Duration,
 }
 
 pub const DEFAULT_TEMP_BUDGET: u64 = 2 * 1024 * 1024 * 1024;
+pub const DEFAULT_FILE_SETTLE_TIME: Duration = Duration::from_secs(60);
 
 impl Default for MediaTools {
     fn default() -> Self {
@@ -24,6 +26,7 @@ impl Default for MediaTools {
                 .clamp(2, 8),
             temp_budget: DEFAULT_TEMP_BUDGET,
             temp_dir: None,
+            file_settle_time: DEFAULT_FILE_SETTLE_TIME,
         }
     }
 }

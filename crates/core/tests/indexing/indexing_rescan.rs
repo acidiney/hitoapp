@@ -1,7 +1,9 @@
 #![cfg(unix)]
 
 use hito_core::test_support::{media_tool, metadata_tag_logs::CapturedLogs, support};
-use hito_core::{Actor, CoreConfig, FolderWatchSettings, HostDeviceId, Search, Services};
+use hito_core::{
+    Actor, CoreConfig, FolderWatchSettings, HostDeviceId, MediaTools, Search, Services,
+};
 use lofty::{
     prelude::{Accessor, TagExt},
     tag::{Tag, TagType},
@@ -16,6 +18,7 @@ use tokio::sync::watch;
 use tracing::instrument::WithSubscriber;
 
 const WAIT: Duration = Duration::from_secs(20);
+const SETTLE_TIME: Duration = Duration::from_secs(2);
 const SETTLED: Duration = Duration::from_millis(2100);
 const INSTANT_PROBE: &str = r#"printf '%s' '{"streams":[{"codec_name":"unverifiable"}],"format":{"format_name":"wav","duration":"1"}}'"#;
 
@@ -44,7 +47,15 @@ struct Rescan {
 
 impl Rescan {
     async fn new() -> Self {
-        let (directory, hito, actor, library, music) = support::library("rescan").await;
+        Self::settling_after(SETTLE_TIME).await
+    }
+
+    async fn settling_after(settle_time: Duration) -> Self {
+        let (directory, hito, actor, library, music) =
+            support::library_configured("rescan", |config| {
+                config.media_tools.file_settle_time = settle_time;
+            })
+            .await;
         Self {
             directory,
             hito,
@@ -71,6 +82,7 @@ impl Rescan {
             HostDeviceId::new("rescan").unwrap(),
         );
         config.media_tools.parallelism = 2;
+        config.media_tools.file_settle_time = SETTLE_TIME;
         if let Some(body) = probe {
             config.media_tools.ffprobe = media_tool::script(self.directory.path(), "ffprobe", body);
         }
@@ -88,7 +100,7 @@ impl Rescan {
     async fn settle(&self) {
         let mut files = Vec::new();
         collect(&self.music, &mut files);
-        wait_until("every file to be older than the clock's resolution", || {
+        wait_until("every file to settle", || {
             files.iter().all(|file| {
                 let metadata = std::fs::metadata(file).unwrap();
                 let changed = UNIX_EPOCH
@@ -586,7 +598,7 @@ async fn a_file_written_moments_before_its_scan_is_read_again() {
 
 #[tokio::test]
 async fn a_second_write_through_a_memory_map_is_found() {
-    let rescan = Rescan::new().await;
+    let rescan = Rescan::settling_after(MediaTools::default().file_settle_time).await;
     let path = rescan.track("Alpha");
     write_track(&path, "Alpha", 0);
     let mut mapped = MappedFile::open(&path);

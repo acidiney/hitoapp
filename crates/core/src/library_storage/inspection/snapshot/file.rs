@@ -61,7 +61,7 @@ pub(super) fn read(
     let mut file = root.open_file(&path).map_err(|_| unreadable())?;
     let observed = SystemTime::now();
     let metadata = file.metadata().map_err(|_| unreadable())?;
-    let file_stamp = file_stamp::settled(&file, &metadata, observed);
+    let file_stamp = file_stamp::settled(&file, &metadata, observed, control.settle_time);
     let initial = Stamp::read(metadata)?;
     let size = i64::try_from(initial.size).map_err(|_| unreadable())?;
     let (checksum_only, cached) = match mode {

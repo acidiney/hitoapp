@@ -53,7 +53,11 @@ impl FileInspector {
 
     pub(crate) fn new(tools: MediaTools) -> Self {
         let commands = Commands::new(tools.parallelism);
-        let snapshots = snapshot::Reader::new(tools.temp_budget, tools.temp_dir.clone());
+        let snapshots = snapshot::Reader::new(
+            tools.temp_budget,
+            tools.temp_dir.clone(),
+            tools.file_settle_time,
+        );
         Self {
             tools,
             commands,

@@ -53,6 +53,7 @@ pub(super) struct Reader {
     retirement: Option<Scope>,
     budget: Budget,
     temp_dir: Option<PathBuf>,
+    settle_time: Duration,
 }
 
 enum Mode {
@@ -73,6 +74,7 @@ struct Control {
     started: Instant,
     timeout: Duration,
     temp_dir: Option<PathBuf>,
+    settle_time: Duration,
 }
 
 impl Control {
@@ -85,13 +87,14 @@ impl Control {
 }
 
 impl Reader {
-    pub(super) fn new(temp_budget: u64, temp_dir: Option<PathBuf>) -> Self {
+    pub(super) fn new(temp_budget: u64, temp_dir: Option<PathBuf>, settle_time: Duration) -> Self {
         Self {
             slots: Arc::new(Semaphore::new(2)),
             threads: Arc::new(Semaphore::new(THREADS)),
             retirement: None,
             budget: Budget::new(temp_budget),
             temp_dir,
+            settle_time,
         }
     }
 
@@ -102,6 +105,7 @@ impl Reader {
             retirement: Some(retirement),
             budget: self.budget.clone(),
             temp_dir: self.temp_dir.clone(),
+            settle_time: self.settle_time,
         }
     }
 
@@ -158,6 +162,7 @@ impl Reader {
             started: Instant::now(),
             timeout,
             temp_dir: self.temp_dir.clone(),
+            settle_time: self.settle_time,
         };
         let _cancel = CancelOnDrop(control.cancelled.clone());
         let slots = self.slots.clone();
@@ -208,9 +213,10 @@ impl Reader {
         timeout: Duration,
     ) -> Result<bool> {
         let known = known.to_owned();
+        let settle_time = self.settle_time;
         self.examine(root, path, timeout, move |file| {
             let observed = SystemTime::now();
-            let current = file_stamp::settled(&file, &file.metadata()?, observed);
+            let current = file_stamp::settled(&file, &file.metadata()?, observed, settle_time);
             Ok(current == Some(known))
         })
         .await
