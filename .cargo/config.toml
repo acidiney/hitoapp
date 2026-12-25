@@ -1,2 +1,5 @@
 [resolver]
 incompatible-rust-versions = "fallback"
+
+[env]
+LIBSQLITE3_FLAGS = "-USQLITE_ENABLE_MEMORY_MANAGEMENT"
