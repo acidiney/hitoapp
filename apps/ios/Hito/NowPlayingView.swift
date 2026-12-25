@@ -194,7 +194,7 @@ struct NowPlayingView: View {
             IconButton(icon: "chevron-down", label: "Close now playing", glyph: 22, action: close)
             Spacer()
             Menu {
-                Picker("Playback speed", selection: Binding(get: { player.speed }, set: player.setSpeed)) {
+                Picker("Playback speed", selection: Binding(get: { player.speed }, set: { player.setSpeed($0) })) {
                     ForEach(PlaybackSpeed.choices, id: \.self) { Text(PlaybackSpeed.label($0)).tag($0) }
                 }
             } label: {
