@@ -1,6 +1,7 @@
 public struct Lookahead: Sendable {
     public enum Miss: Equatable, Sendable {
         case noSource(retryable: Bool)
+        case unanswered
         case inconclusive
 
         public init(_ error: any Error) {
@@ -9,6 +10,8 @@ public struct Lookahead: Sendable {
                 self = .noSource(retryable: retryable)
             case Playback.Problem.noReadySource:
                 self = .noSource(retryable: false)
+            case HitoAPI.Problem.noAnswer, HitoAPI.Problem.providerBusy, HitoAPI.Problem.refused(429), HitoAPI.Problem.unexpected:
+                self = .unanswered
             default:
                 self = .inconclusive
             }
@@ -20,7 +23,10 @@ public struct Lookahead: Sendable {
         case chosen
     }
 
+    static let answerWaits: [Double] = [2, 5, 10]
+
     private var retried: Set<String> = []
+    private var unanswered: [String: Int] = [:]
     private var unplayable: Set<String> = []
     private var inconclusive: Set<String> = []
 
@@ -39,6 +45,14 @@ public struct Lookahead: Sendable {
             return passes.next()?.wait
         case .noSource:
             unplayable.insert(id)
+        case .unanswered:
+            let asked = unanswered[id, default: 0]
+            guard Self.answerWaits.indices.contains(asked) else {
+                inconclusive.insert(id)
+                return nil
+            }
+            unanswered[id] = asked + 1
+            return Self.answerWaits[asked]
         case .inconclusive:
             inconclusive.insert(id)
         }
@@ -47,6 +61,7 @@ public struct Lookahead: Sendable {
 
     public mutating func found(_ id: String) {
         retried.remove(id)
+        unanswered[id] = nil
         unplayable.remove(id)
         inconclusive.remove(id)
     }
