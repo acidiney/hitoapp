@@ -84,7 +84,7 @@ struct Logo: View {
         Image("Logo")
             .resizable()
             .scaledToFit()
-            .frame(width: 87, height: 19)
+            .frame(width: 40, height: 40)
             .frame(height: 44)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Hito")
