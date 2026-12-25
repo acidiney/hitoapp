@@ -431,6 +431,9 @@ impl Snapshot {
             if table.name == "download_jobs" {
                 expected.push("busy_retries".to_owned());
             }
+            if table.name == "local_files" {
+                expected.push("file_stamp".to_owned());
+            }
             if table.name == "listening_history" {
                 expected.push("play_count".to_owned());
             }

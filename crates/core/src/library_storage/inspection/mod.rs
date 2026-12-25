@@ -76,6 +76,16 @@ impl FileInspector {
         Ok(())
     }
 
+    pub(super) async fn unchanged(&self, root: &Root, path: &Path, cached: &CachedFile) -> bool {
+        let Some(stamp) = cached.dependable_stamp() else {
+            return false;
+        };
+        self.snapshots
+            .unchanged(root, path, stamp, self.tools.timeout)
+            .await
+            .unwrap_or(false)
+    }
+
     #[tracing::instrument(level = "debug", skip_all, err(Debug))]
     pub(super) async fn inspect(
         &self,
@@ -157,7 +167,7 @@ impl FileInspector {
             .snapshots
             .checksum(root, &before.path, self.tools.timeout)
             .await?;
-        if before != after {
+        if !before.same_content(&after) {
             return Err(Error::Conflict(
                 "Media changed during inspection; scan again".into(),
             ));
@@ -181,6 +191,7 @@ impl FileInspector {
                 path: before.path,
                 checksum: before.checksum,
                 size: before.size,
+                file_stamp: after.file_stamp,
                 title,
                 artist,
                 album_artist,

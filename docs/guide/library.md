@@ -22,7 +22,7 @@ Folders are read-only. Hito reads the audio and its tags. It never moves, rename
 
 Hito scans a folder as soon as you add it. It also watches connected folders and scans again when audio files are added, removed or changed.
 
-To scan by hand, open **Settings → Music**. Select **Scan** next to a folder, or **Scan all** to scan every folder. A scan finds new files and changed tags.
+To scan by hand, open **Settings → Music**. Select **Scan** next to a folder, or **Scan all** to scan every folder. A scan by hand reads every file again, so it takes longer than an automatic one. It finds new files, changed tags and files that can no longer be read.
 
 Each folder shows its state:
 

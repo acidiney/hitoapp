@@ -650,3 +650,15 @@ async fn files_inspected_by_an_older_release_are_read_again_once() {
     assert_eq!(rescan.scan_after_change().await, scan(2, 0));
     assert_eq!(rescan.scan_after_change().await, scan(0, 2));
 }
+
+#[tokio::test]
+async fn the_first_scan_after_an_upgrade_reads_everything_once() {
+    let rescan = Rescan::with_tracks(&["Alpha", "Bravo"]).await;
+    let before = rescan.available().await;
+    rescan
+        .alter("UPDATE local_files SET file_stamp = NULL")
+        .await;
+    assert_eq!(rescan.scan_after_change().await, scan(2, 0));
+    assert_eq!(rescan.scan_after_change().await, scan(0, 2));
+    assert_eq!(rescan.available().await, before);
+}

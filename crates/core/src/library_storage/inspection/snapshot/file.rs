@@ -1,6 +1,6 @@
 use super::{
     Control, MediaSnapshot, Mode, Prepared, PrivateCopy, Reservation, Snapshot, changed,
-    copy_failure, unreadable,
+    copy_failure, file_stamp, unreadable,
 };
 use crate::{Result, library_storage::root::Root};
 use sha2::{Digest, Sha256};
@@ -59,7 +59,10 @@ pub(super) fn read(
     control.check()?;
     let path = path.to_owned();
     let mut file = root.open_file(&path).map_err(|_| unreadable())?;
-    let initial = Stamp::read(file.metadata().map_err(|_| unreadable())?)?;
+    let observed = SystemTime::now();
+    let metadata = file.metadata().map_err(|_| unreadable())?;
+    let file_stamp = file_stamp::settled(&file, &metadata, observed);
+    let initial = Stamp::read(metadata)?;
     let size = i64::try_from(initial.size).map_err(|_| unreadable())?;
     let (checksum_only, cached) = match mode {
         Mode::Checksum => (true, None),
@@ -75,6 +78,7 @@ pub(super) fn read(
                     path,
                     checksum,
                     size,
+                    file_stamp,
                 },
                 media: None,
             });
@@ -136,6 +140,7 @@ pub(super) fn read(
             path,
             checksum,
             size,
+            file_stamp,
         },
         media: Some(MediaSnapshot {
             path: media_path,

@@ -6,6 +6,7 @@ pub(super) struct Lease {
     pub job: String,
     pub token: String,
     pub folder: Folder,
+    pub changes_only: bool,
     pub stop: tokio::sync::watch::Receiver<bool>,
 }
 

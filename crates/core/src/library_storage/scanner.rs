@@ -17,6 +17,13 @@ use std::{
 };
 use tokio::time::Interval;
 
+const SEEN_BATCH: usize = 256;
+
+enum Outcome {
+    Unchanged(String),
+    Inspected(Result<IndexedFile>),
+}
+
 impl LibraryStorage {
     #[tracing::instrument(level = "info", skip_all, err(Debug), fields(host_device = self.host.as_str(), job_id = %lease.job, folder_id = %lease.folder.id))]
     pub(super) async fn scan(&self, lease: &Lease, root: Root) -> Result<i64> {
@@ -46,6 +53,8 @@ impl LibraryStorage {
         let mut walking = true;
         let mut count = 0;
         let mut skipped = 0;
+        let mut unchanged = 0;
+        let mut seen = Vec::with_capacity(SEEN_BATCH);
         let started = Instant::now();
         while walking || !pending.is_empty() {
             let accepting = walking && pending.len() < parallelism;
@@ -56,17 +65,25 @@ impl LibraryStorage {
                     lease.renew(&self.store, count).await?;
                     lease.check_folder(&self.store, &lease.folder).await?;
                 },
-                Some((path, inspected)) = pending.next() => {
+                Some((path, outcome)) = pending.next() => {
                     let path: PathBuf = path;
-                    match inspected {
-                        Ok(file) => {
+                    match outcome {
+                        Outcome::Unchanged(source) => {
+                            seen.push(source);
+                            unchanged += 1;
+                            count += 1;
+                            if seen.len() == SEEN_BATCH {
+                                self.mark_seen(lease, &mut seen).await?;
+                            }
+                        }
+                        Outcome::Inspected(Ok(file)) => {
                             lease.check_running()?;
                             self.index_file(lease, &root, file).await?;
                             count += 1;
                         }
-                        Err(error) if lease.is_stopping() => return Err(error),
-                        Err(error @ (Error::Database(_) | Error::InsufficientStorage)) => return Err(error),
-                        Err(error) => {
+                        Outcome::Inspected(Err(error)) if lease.is_stopping() => return Err(error),
+                        Outcome::Inspected(Err(error @ (Error::Database(_) | Error::InsufficientStorage))) => return Err(error),
+                        Outcome::Inspected(Err(error)) => {
                             self.invalidate_path(lease, &root, path.as_path()).await?;
                             skipped += 1;
                             tracing::warn!(error_code = error.code(), "Skipping unverified audio file");
@@ -80,8 +97,19 @@ impl LibraryStorage {
                             let root = &root;
                             let cached = self.cached_file(lease, &lease.folder, root, path.as_path()).await?;
                             pending.push_back(async move {
-                                let inspected = self.inspector.inspect(root, path.as_path(), cached).await;
-                                (path, inspected)
+                                let unchanged = match &cached {
+                                    Some(cached) if lease.changes_only => {
+                                        self.inspector.unchanged(root, &path, cached).await
+                                    }
+                                    _ => false,
+                                };
+                                let outcome = match cached {
+                                    Some(cached) if unchanged => Outcome::Unchanged(cached.source_id),
+                                    cached => Outcome::Inspected(
+                                        self.inspector.inspect(root, &path, cached).await,
+                                    ),
+                                };
+                                (path, outcome)
                             });
                         }
                         None => walking = false,
@@ -89,9 +117,11 @@ impl LibraryStorage {
                 },
             }
         }
+        self.mark_seen(lease, &mut seen).await?;
         let elapsed = started.elapsed();
         tracing::info!(
-            files_read = count,
+            files_read = count - unchanged,
+            files_unchanged = unchanged,
             files_skipped = skipped,
             parallelism,
             elapsed_ms = elapsed.as_millis() as u64,
@@ -99,7 +129,7 @@ impl LibraryStorage {
         );
         let stale = self.reconcile_missing(lease, count).await?;
         tracing::info!(
-            files_read = count,
+            files = count,
             files_skipped = skipped,
             stale_sources = stale,
             "Scan reconciled"
@@ -144,7 +174,7 @@ impl LibraryStorage {
         lease.check_folder(&self.store, folder).await?;
         let relative = relative(root, path)?;
         let cached: Option<CachedFile> = sqlx::query_as(
-            "SELECT f.file_checksum AS checksum, f.audio_digest, m.inspection_version AS metadata_version,
+            "SELECT f.source_id, s.ready, f.file_stamp, f.file_checksum AS checksum, f.audio_digest, m.inspection_version AS metadata_version,
                 m.title, m.artist, m.duration_ms, m.disc_number, m.track_number, o.tags AS tag_details,
                 COALESCE(a.title, 'Unknown album') AS album, COALESCE(a.artist, m.artist) AS album_artist
              FROM local_files f JOIN sources s ON s.id = f.source_id
@@ -202,6 +232,26 @@ impl LibraryStorage {
                 },
             }
         }
+    }
+
+    async fn mark_seen(&self, lease: &Lease, seen: &mut Vec<String>) -> Result<()> {
+        if seen.is_empty() {
+            return Ok(());
+        }
+        let sources = serde_json::to_string(seen)
+            .map_err(|_| Error::Internal("Scanned files could not be recorded".into()))?;
+        let mut tx = self.store.pool.begin_with("BEGIN IMMEDIATE").await?;
+        lease.guard(&mut tx).await?;
+        sqlx::query(
+            "UPDATE local_files SET last_scan_attempt = ? WHERE source_id IN (SELECT value FROM json_each(?))",
+        )
+        .bind(&lease.token)
+        .bind(sources)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        seen.clear();
+        Ok(())
     }
 
     async fn invalidate_path(&self, lease: &Lease, root: &Root, path: &Path) -> Result<()> {

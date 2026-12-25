@@ -247,6 +247,11 @@ pub async fn assert_schema_preserved(
         {
             expected.3 = Some(super::schema::plugin_authorization_native_schema::table());
         }
+        if version >= 108 && expected.0 == "table" && expected.1 == "local_files" {
+            expected.3 = expected.3.map(|ddl| {
+                ddl.replacen("audio_digest TEXT,", "audio_digest TEXT, file_stamp TEXT,", 1)
+            });
+        }
         if expected.0 == "table" && expected.1 == "users" {
             expected.3 = expected.3.map(|ddl| {
                 ddl.replacen(

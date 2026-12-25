@@ -5,6 +5,9 @@ use crate::library_storage::types::{
 
 #[derive(sqlx::FromRow)]
 pub(crate) struct CachedFile {
+    pub source_id: String,
+    pub ready: bool,
+    pub file_stamp: Option<String>,
     pub checksum: String,
     pub audio_digest: Option<String>,
     pub metadata_version: i64,
@@ -23,6 +26,12 @@ impl CachedFile {
         self.metadata_version == METADATA_VERSION
     }
 
+    pub(super) fn dependable_stamp(&self) -> Option<&str> {
+        self.file_stamp
+            .as_deref()
+            .filter(|_| self.ready && self.metadata_current())
+    }
+
     pub(super) fn audio(&self) -> Option<AudioEvidence> {
         self.audio_digest.as_ref().map(|digest| AudioEvidence {
             algorithm: AUDIO_ALGORITHM,
@@ -36,6 +45,7 @@ impl CachedFile {
             path: snapshot.path,
             checksum: snapshot.checksum,
             size: snapshot.size,
+            file_stamp: snapshot.file_stamp,
             audio: self.audio_digest.map(|digest| AudioEvidence {
                 algorithm: AUDIO_ALGORITHM,
                 digest,

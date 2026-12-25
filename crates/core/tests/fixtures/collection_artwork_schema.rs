@@ -51,6 +51,8 @@ pub mod credited_artist_photos_schema;
 pub mod credited_artists_schema;
 #[path = "correction_erasure_schema.rs"]
 pub mod erasure_schema;
+#[path = "file_stamps_schema.rs"]
+pub mod file_stamps_schema;
 #[path = "follow_approval_schema.rs"]
 pub mod follow_approval_schema;
 #[path = "source_genres_schema.rs"]
@@ -596,6 +598,10 @@ pub async fn reference_107() -> SqliteConnection {
     installation_state_schema::reference(reference_106().await).await
 }
 
+pub async fn reference_108() -> SqliteConnection {
+    file_stamps_schema::reference(reference_107().await).await
+}
+
 pub async fn assert_current(connection: &mut SqliteConnection) {
     assert_version(connection, latest_version()).await;
 }
@@ -658,6 +664,7 @@ pub async fn assert_version(connection: &mut SqliteConnection, version: i64) {
         105 => reference_105().await,
         106 => reference_106().await,
         107 => reference_107().await,
+        108 => reference_108().await,
         _ => panic!("The schema fixture requires an exact supported migration endpoint"),
     };
     assert!(
