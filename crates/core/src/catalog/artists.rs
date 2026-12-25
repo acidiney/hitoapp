@@ -1,7 +1,8 @@
 use super::{Browse, Catalog, CatalogSort, Page, Recording, Release, Search};
-use crate::artist_catalog::identity::{ChosenRecordings, CreditAlias};
+use crate::artist_catalog::identity::exclude_represented;
 use crate::{Actor, Error, Result};
 use serde::Serialize;
+use sqlx::{QueryBuilder, Sqlite};
 use utoipa::ToSchema;
 
 #[derive(Serialize, sqlx::FromRow, ToSchema)]
@@ -34,12 +35,11 @@ pub struct ArtistDetail {
 
 const HAS_CREDITS: &str = " AND (EXISTS (SELECT 1 FROM account_artist_releases ar WHERE ar.user_id = c.user_id AND ar.artist_id = c.id) OR EXISTS (SELECT 1 FROM account_recording_credits rc WHERE rc.user_id = c.user_id AND rc.artist_id = c.id) OR EXISTS (SELECT 1 FROM account_recording_credit_members m WHERE m.user_id = c.user_id AND m.artist_id = c.id))";
 
-const SUMMARY_HEAD: &str = "), associations AS (
-    SELECT c.user_id, c.id AS artist_id, appearance.release_id FROM selected c
-    CROSS JOIN account_artist_releases appearance ON appearance.user_id = c.user_id AND appearance.artist_id = c.id
-), counts AS (
-    SELECT c.user_id, c.id, c.library_id, c.name, c.added_rank, count(DISTINCT ar.release_id) AS release_count, min(ar.release_id) AS cover_release
-    FROM selected c LEFT JOIN associations ar ON ar.user_id = c.user_id AND ar.artist_id = c.id GROUP BY c.id
+const SUMMARY_HEAD: &str = "), counts AS MATERIALIZED (
+    SELECT c.user_id, c.id, c.library_id, c.name, c.added_rank,
+        (SELECT count(DISTINCT release_id) FROM (SELECT ar.release_id FROM account_artist_releases ar WHERE ar.user_id = c.user_id AND ar.artist_id = c.id LIMIT -1)) AS release_count,
+        (SELECT ar.release_id FROM account_artist_releases ar WHERE ar.user_id = c.user_id AND ar.artist_id = c.id ORDER BY ar.release_id LIMIT 1) AS cover_release
+    FROM selected c
 ) SELECT c.id, c.library_id, c.name, c.release_count,
     (SELECT count(DISTINCT recording_id) FROM (
         SELECT rc.recording_id FROM account_recording_credits rc WHERE rc.user_id = c.user_id AND rc.artist_id = c.id
@@ -57,24 +57,19 @@ const SUMMARY_HEAD: &str = "), associations AS (
 const SUMMARY_TAIL: &str = " AS provider_photo
     FROM counts c ORDER BY ";
 
-const ACCOUNT_ARTIST: CreditAlias = CreditAlias::new("c");
-
 impl Catalog {
     #[tracing::instrument(level = "debug", skip_all, err(Debug), fields(account_id = actor.id()))]
     pub async fn artists(&self, actor: &Actor, browse: Browse) -> Result<Page<Artist>> {
         let (offset, limit) = browse.bounds();
-        let mut count = ChosenRecordings::new(actor);
-        count.push(" SELECT count(*) FROM account_artists c");
+        let mut count = QueryBuilder::new("SELECT count(*) FROM account_artists c");
         browse.filter(&mut count, actor, "c", "account_artists_fts", "name")?;
         count.push(HAS_CREDITS);
-        count.exclude_represented(ACCOUNT_ARTIST);
+        exclude_represented(&mut count, actor, "c");
         let total = count
             .build_query_scalar()
             .fetch_one(&self.store.pool)
             .await?;
-        let photos = self.provider_photos_possible(actor).await?;
-        let mut query = selected(actor, &browse, None, photos)?;
-        let items = query.build_query_as().fetch_all(&self.store.pool).await?;
+        let items = self.listed(actor, &browse).await?;
         tracing::debug!(total, offset, limit, "Artist page loaded");
         Ok(Page {
             items,
@@ -82,6 +77,23 @@ impl Catalog {
             offset,
             limit,
         })
+    }
+
+    #[tracing::instrument(level = "debug", skip_all, err(Debug), fields(account_id = actor.id()))]
+    pub async fn first_artists(&self, actor: &Actor, limit: i64) -> Result<Vec<Artist>> {
+        let browse = Browse {
+            limit: Some(limit),
+            ..Browse::default()
+        };
+        let items = self.listed(actor, &browse).await?;
+        tracing::debug!(limit, loaded = items.len(), "First artists loaded");
+        Ok(items)
+    }
+
+    async fn listed(&self, actor: &Actor, browse: &Browse) -> Result<Vec<Artist>> {
+        let photos = self.provider_photos_possible(actor).await?;
+        let mut query = selected(actor, browse, None, photos)?;
+        Ok(query.build_query_as().fetch_all(&self.store.pool).await?)
     }
 
     async fn provider_photos_possible(&self, actor: &Actor) -> Result<bool> {
@@ -151,7 +163,7 @@ fn selected(
     browse: &Browse,
     id: Option<&str>,
     photos: bool,
-) -> Result<ChosenRecordings> {
+) -> Result<QueryBuilder<'static, Sqlite>> {
     let sort = browse.sort.unwrap_or_default();
     if sort == CatalogSort::Year {
         return Err(Error::Invalid("Artists cannot be sorted by year".into()));
@@ -161,14 +173,15 @@ fn selected(
             "Artists cannot be sorted by album or duration".into(),
         ));
     }
-    let mut query = ChosenRecordings::new(actor);
-    query.push(", selected AS (SELECT c.*, c.rowid AS added_rank FROM account_artists c");
+    let mut query = QueryBuilder::new(
+        "WITH selected AS (SELECT c.*, c.rowid AS added_rank FROM account_artists c",
+    );
     browse.filter(&mut query, actor, "c", "account_artists_fts", "name")?;
     query.push(HAS_CREDITS);
     if let Some(id) = id {
         query.push(" AND c.id = ").push_bind(id.to_owned());
     } else {
-        query.exclude_represented(ACCOUNT_ARTIST);
+        exclude_represented(&mut query, actor, "c");
         let (offset, limit) = browse.bounds();
         query
             .push(" ORDER BY ")

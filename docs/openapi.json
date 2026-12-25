@@ -30088,6 +30088,20 @@
           }
         }
       },
+      "HomeArtists": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Artist"
+            }
+          }
+        }
+      },
       "HomePageProps": {
         "allOf": [
           {
@@ -30101,7 +30115,7 @@
             ],
             "properties": {
               "artists": {
-                "$ref": "#/components/schemas/ArtistPage"
+                "$ref": "#/components/schemas/HomeArtists"
               },
               "home": {
                 "$ref": "#/components/schemas/Home"

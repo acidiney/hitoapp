@@ -48,7 +48,7 @@ const props = (
     unheard: [],
     ...home,
   },
-  artists: { items: [], total: 0, offset: 0, limit: 20 },
+  artists: { items: [] },
 });
 const albums = (count: number) =>
   Array.from({ length: count }, (_, index) => ({
@@ -217,9 +217,6 @@ test("home shows recently played, recently added and library artists as shelves"
   });
   data.artists = {
     items: [artist("a1", "Slipknot", 4, 1), artist("a2", "Shore", 0, 3)],
-    total: 2,
-    offset: 0,
-    limit: 20,
   };
   render(createElement(HomePage, data));
   const played = screen.getByRole("region", { name: "Recently played" });

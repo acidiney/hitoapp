@@ -1,8 +1,6 @@
 use super::PageRequest;
-use crate::api::browsing::ArtistPage;
 use crate::error::ApiResult;
 use crate::inertia::props::*;
-use hito_core::Browse;
 
 const HOME_ARTISTS: i64 = 20;
 
@@ -14,19 +12,13 @@ pub(super) async fn home(request: PageRequest<'_>) -> ApiResult<PageProps> {
         .await?;
     let artists = request
         .when("artists", async {
-            Ok(ArtistPage(
-                request
+            Ok(HomeArtists {
+                items: request
                     .services
                     .catalog
-                    .artists(
-                        request.actor,
-                        Browse {
-                            limit: Some(HOME_ARTISTS),
-                            ..Default::default()
-                        },
-                    )
+                    .first_artists(request.actor, HOME_ARTISTS)
                     .await?,
-            ))
+            })
         })
         .await?;
     Ok(PageProps::Home(HomePageProps {
