@@ -24,13 +24,22 @@ export function useLikes(account: string) {
     const historyKey = `likes:${account}`;
     const recall = () =>
       likes.recall((router.restore(historyKey) ?? {}) as SavedLikes);
+    let noting = false;
+    const noteInHistory = () => {
+      if (noting) return;
+      noting = true;
+      queueMicrotask(() => {
+        noting = false;
+        router.remember(likes.saved(), historyKey);
+      });
+    };
     recall();
     const stopRecalling = router.on("navigate", recall);
     const stopFollowing = onInvalidated("recording", (id, change) => {
       if (!change) likes.doubt(id);
       else if (id && "liked" in change) {
         likes.accept(id, change.liked);
-        router.remember(likes.saved(), historyKey);
+        noteInHistory();
       }
     });
     return () => {

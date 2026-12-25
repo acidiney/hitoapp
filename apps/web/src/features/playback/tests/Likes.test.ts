@@ -37,9 +37,9 @@ const browser = vi.hoisted(() => {
         navigated.add(listener);
         return () => navigated.delete(listener);
       },
-      remember: (value: unknown, key: string) => {
+      remember: vi.fn((value: unknown, key: string) => {
         entry.kept = { ...entry.kept, [key]: value };
-      },
+      }),
       restore: (key: string) => entry.kept[key],
     },
   };
@@ -361,6 +361,19 @@ test("a page brought back from history after a full load shows the like it was l
   act(() => browser.navigated.forEach((listener) => listener()));
   expect(hearts()).toEqual([true]);
   await flush();
+  expect(hearts()).toEqual([true]);
+});
+
+test("many changes at once rewrite the history entry once", async () => {
+  connect();
+  render(rows([track()]));
+  router.remember.mockClear();
+  act(() => {
+    for (let at = 0; at < 50; at++)
+      invalidate("recording", `r${at}`, { liked: true });
+  });
+  await flush();
+  expect(router.remember).toHaveBeenCalledTimes(1);
   expect(hearts()).toEqual([true]);
 });
 
