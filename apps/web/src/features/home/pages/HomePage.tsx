@@ -3,6 +3,7 @@ import { Link } from "@inertiajs/react";
 import { Search } from "lucide-react";
 
 import { accountName } from "../../../shared/accountName";
+import { useReloadOnLiked } from "../../../shared/hooks/useReloadOnLiked";
 import { usePlayer } from "../../playback/components/PlaybackProvider";
 import { greeting, quickAccess } from "../model/quickAccess";
 import QuickAccess from "../components/QuickAccess";
@@ -18,6 +19,7 @@ export default function HomePage({
   artists,
 }: Schema<"HomePageProps">) {
   const player = usePlayer();
+  useReloadOnLiked("home");
   const tiles = quickAccess(home, playlists);
   const empty = !home.has_music && tiles.length === 0;
   function listen(album: Schema<"UnheardOnAlbum">) {

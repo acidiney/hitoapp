@@ -34,7 +34,12 @@ const page = vi.hoisted(() => ({
 
 vi.mock("@inertiajs/react", () => ({
   usePage: () => page,
-  router: { get: vi.fn(), clearHistory: vi.fn() },
+  router: {
+    get: vi.fn(),
+    clearHistory: vi.fn(),
+    on: () => () => {},
+    restore: vi.fn(),
+  },
   Link: ({ children, ...props }: AnchorHTMLAttributes<HTMLAnchorElement>) =>
     createElement("a", props, children),
 }));

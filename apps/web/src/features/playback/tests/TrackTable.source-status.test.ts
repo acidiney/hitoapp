@@ -15,7 +15,12 @@ const player = vi.hoisted(() => ({
 vi.mock("../components/PlaybackProvider", () => ({ usePlayer: () => player }));
 vi.mock("../../artwork/components/Artwork", () => ({ default: () => null }));
 vi.mock("@inertiajs/react", () => ({
-  router: { visit: vi.fn(), reload: vi.fn() },
+  router: {
+    visit: vi.fn(),
+    reload: vi.fn(),
+    on: () => () => {},
+    restore: vi.fn(),
+  },
   Link: ({ children, ...props }: AnchorHTMLAttributes<HTMLAnchorElement>) =>
     createElement("a", props, children),
 }));

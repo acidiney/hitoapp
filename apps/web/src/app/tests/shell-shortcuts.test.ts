@@ -95,6 +95,15 @@ test("L likes the playing track through the shared like action", async () => {
   expect(player.setRecordingLiked).toHaveBeenCalledWith("t1", true);
 });
 
+test("L with nothing playing sends nothing", async () => {
+  player.state.current = null as never;
+  mount();
+  key({ key: "l" });
+  await act(async () => {});
+  player.state.current = { id: "t1", liked: false };
+  expect(mutate).not.toHaveBeenCalled();
+});
+
 test("G then a letter goes to Home, Library or Plugins", () => {
   mount();
   key({ key: "g" });

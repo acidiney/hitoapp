@@ -2,6 +2,7 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { enterAdmin, sharedAdminSession } from "./fixtures/admin-session";
 import { providerFixture } from "./fixtures/provider";
+import { likeSaved } from "./fixtures/settled";
 import { trackShot } from "./fixtures/track-shots";
 import type { Schema } from "../src/shared/schema";
 
@@ -68,7 +69,7 @@ test("a library track walks through every tab with the mouse and the keyboard an
   ).toBeVisible();
   await expect(page.getByRole("tabpanel", { name: "Overview" })).toBeVisible();
   await expect(like).toBeVisible();
-  await like.click();
+  await likeSaved(page, () => like.click());
   await expect(unlike).toBeVisible();
   await page.reload();
   await expect(unlike).toBeVisible();

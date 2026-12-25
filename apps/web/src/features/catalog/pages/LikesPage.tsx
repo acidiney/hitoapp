@@ -1,9 +1,11 @@
 import type { Schema } from "../../../shared/schema";
 
 import { longDuration } from "../../../shared/format";
+import { useReloadOnLiked } from "../../../shared/hooks/useReloadOnLiked";
 import CatalogResults from "../components/CatalogResults";
 
 export default function LikesPage(props: Schema<"CatalogPageProps">) {
+  useReloadOnLiked("recordings");
   const { items, total } = props.recordings;
   const loadedDuration =
     items.length === total && total > 0

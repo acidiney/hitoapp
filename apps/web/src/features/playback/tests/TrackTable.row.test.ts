@@ -1,6 +1,6 @@
 import type { Schema } from "../../../shared/schema";
 import { createElement, type AnchorHTMLAttributes } from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import TrackTable, {
   type TrackRow,
@@ -99,15 +99,21 @@ test("the play button is the row's play path and queues from that row", () => {
   );
 });
 
-test("the heart toggles the like through the mutation and reloads", async () => {
+test("the heart toggles the like through the mutation without fetching the page again", async () => {
   const { row, mutate } = show([recording()]);
   fireEvent.click(row.getByRole("button", { name: "Like Salt Flats" }));
-  await vi.waitFor(() => expect(router.reload).toHaveBeenCalled());
+  expect(
+    row
+      .getByRole("button", { name: "Unlike Salt Flats" })
+      .getAttribute("aria-pressed"),
+  ).toBe("true");
   expect(mutate).toHaveBeenCalledWith({
     kind: "like_set",
     recording_id: "rec-1",
     liked: true,
   });
+  await act(async () => {});
+  expect(router.reload).not.toHaveBeenCalled();
 });
 
 test("the row menu opens from the keyboard and lists every action", () => {

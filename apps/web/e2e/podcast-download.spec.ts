@@ -10,6 +10,7 @@ import {
   stopUpstream,
 } from "./fixtures/podcast-download";
 import { openLibrarySection } from "./fixtures/library-sections";
+import { likeSaved } from "./fixtures/settled";
 import { trackTitleLink } from "./fixtures/track-row";
 
 const origin = "http://localhost:8080";
@@ -132,9 +133,11 @@ test("an explicit RSS download survives unsubscribe and upstream shutdown, then 
     await podcast.click();
     const episodes = page.getByRole("list", { name: "Episodes", exact: true });
     await expect(episodes.getByRole("listitem")).toHaveCount(1);
-    await episodes
-      .getByRole("button", { name: `Like ${episodeTitle}`, exact: true })
-      .click();
+    await likeSaved(page, () =>
+      episodes
+        .getByRole("button", { name: `Like ${episodeTitle}`, exact: true })
+        .click(),
+    );
     await expect(
       episodes.getByRole("button", {
         name: `Unlike ${episodeTitle}`,

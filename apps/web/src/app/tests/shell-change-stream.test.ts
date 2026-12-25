@@ -18,7 +18,13 @@ vi.mock("@inertiajs/react", () => ({
       lock: { pin_enabled: false, idle_minutes: 0, locked: locked.value },
     },
   }),
-  router: { get: vi.fn(), reload: vi.fn(), clearHistory: vi.fn() },
+  router: {
+    get: vi.fn(),
+    reload: vi.fn(),
+    clearHistory: vi.fn(),
+    on: () => () => {},
+    restore: vi.fn(),
+  },
   Link: ({ children, ...props }: AnchorHTMLAttributes<HTMLAnchorElement>) =>
     createElement("a", props, children),
 }));
