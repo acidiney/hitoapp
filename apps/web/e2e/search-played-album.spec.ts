@@ -144,9 +144,9 @@ test("an album played end to end from a service is found by its name in Search",
     connection = await installed.json();
 
     await searchFor(page, ARTIST);
-    const toggle = page.getByRole("button", { name: SERVICE, exact: true });
-    if ((await toggle.getAttribute("aria-pressed")) !== "true")
-      await toggle.click();
+    await expect(
+      page.getByRole("button", { name: SERVICE, exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
     const player = page.getByRole("contentinfo", { name: "Audio player" });
     for (const track of TRACKS) {
       await page
