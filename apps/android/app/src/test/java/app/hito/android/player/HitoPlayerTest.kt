@@ -11,7 +11,7 @@ import app.hito.kit.playback.SleepTimer
 import app.hito.kit.playback.StreamingQuality
 import app.hito.kit.queue.PlayQueue
 import java.io.File
-import java.util.Collections
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -203,7 +203,7 @@ class HitoPlayerTest {
         }
     }
 
-    private fun recordingPaths(seen: MutableList<String>) {
+    private fun recordingPaths(seen: MutableList<String> = CopyOnWriteArrayList()) {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
@@ -223,7 +223,7 @@ class HitoPlayerTest {
 
     @Test
     fun aTrackOnThePhonePlaysWithoutAskingTheServerForAudio() = runTest(UnconfinedTestDispatcher()) {
-        val seen = Collections.synchronizedList(ArrayList<String>())
+        val seen = CopyOnWriteArrayList<String>()
         recordingPaths(seen)
         val (player, engine) = newPlayer(this)
         val files = mapOf("rec-1" to File("one.mp3"), "rec-2" to File("two.mp3"))
@@ -245,7 +245,7 @@ class HitoPlayerTest {
 
     @Test
     fun aCopyThatDoesNotPlayHandsOverToTheServer() = runTest(UnconfinedTestDispatcher()) {
-        recordingPaths(Collections.synchronizedList(ArrayList()))
+        recordingPaths()
         val (player, engine) = newPlayer(this)
         player.copyOnPhone = { File("broken.mp3") }
         player.play(listOf(track("rec-1")), at = 0, from = "Library")
@@ -520,7 +520,7 @@ class HitoPlayerTest {
 
     @Test
     fun stoppingAfterATrackLeavesTheNextOneWaitingUntilPlayIsPressed() = runTest(UnconfinedTestDispatcher()) {
-        recordingPaths(mutableListOf())
+        recordingPaths()
         val (player, engine) = newPlayer(this)
         player.play(listOf(track("rec-1"), track("rec-2")), at = 0, from = "Library")
         awaitState(player, HitoPlayer.State.Playing)
@@ -539,7 +539,7 @@ class HitoPlayerTest {
 
     @Test
     fun turningTheTimerOffKeepsTheMusicPlayingAtFullVolume() = runTest(UnconfinedTestDispatcher()) {
-        recordingPaths(mutableListOf())
+        recordingPaths()
         val (player, engine) = newPlayer(this)
         player.play(listOf(track("rec-1"), track("rec-2")), at = 0, from = "Library")
         awaitState(player, HitoPlayer.State.Playing)
