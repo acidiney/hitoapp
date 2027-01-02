@@ -20,6 +20,7 @@ type SectionsProps = {
   shown: Shown;
   player: Pick<Player, "prepareSelection" | "addToQueue" | "playNext">;
   similar: SimilarSongs;
+  onPlayed: (track: Schema<"Recording">) => void;
   onSeeAll: () => void;
 };
 
@@ -38,10 +39,11 @@ function ServiceSection({
   service: Schema<"PluginInstallation">;
   rest: Schema<"PluginInstallation">[];
 }) {
-  const { account, query, preview, player, similar, onSeeAll } = props;
+  const { account, query, preview, player, similar, onPlayed, onSeeAll } =
+    props;
   const name = props.names[service.service_id] ?? service.manifest.name;
   const on = props.searched(service.id);
-  const discovery = useDiscovery(account, service, player, similar);
+  const discovery = useDiscovery(account, service, player, similar, onPlayed);
   const latestSearch = useRef(discovery.search);
   latestSearch.current = discovery.search;
   useEffect(() => {

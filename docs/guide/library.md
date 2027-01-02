@@ -66,6 +66,12 @@ Search covers your library first. That includes every track you played or saved 
 
 Select a service's name at the top of the page to leave it out or bring it back. To stop sending searches on their own, turn off **Search connected services** in [Privacy settings](#choose-what-hito-looks-up-online). A service is then searched only when you select its name or **Find more on**. **Show more from** loads a longer list from that service.
 
+### Pick up a recent search
+
+When the search box is empty, **Recent searches** lists the last 20 tracks, albums and artists you opened from Search, newest first. Select one to play the track or open its page. Text you only typed isn't kept.
+
+Select the **×** next to an entry to remove it, or **Clear all** to empty the list. Each browser, phone or desktop app keeps its own list for your account, and your server never stores it. Signing out of the browser or desktop app clears it there. A phone keeps it until you clear it, forget the server or account, or delete the account. Turning off **Save listening history** doesn't affect this list.
+
 ## Edit track details
 
 You can change a track's title and artist. The change is private to your account. It does not touch the file or what other people see.

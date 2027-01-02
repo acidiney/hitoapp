@@ -13,6 +13,7 @@ import app.hito.kit.connection.ServerAddress
 import app.hito.kit.connection.ServerAddressInput
 import app.hito.kit.connection.ServerConnection
 import app.hito.kit.copies.PhoneCopyStore
+import app.hito.kit.library.RecentSearches
 import app.hito.kit.playback.KeyValueStore
 import app.hito.kit.plugins.PluginSignIn
 import app.hito.kit.session.AccountSession
@@ -103,6 +104,9 @@ class AppModel(
 
     private val _pins = MutableStateFlow(PinnedPlaylists())
     val pins: StateFlow<PinnedPlaylists> = _pins.asStateFlow()
+
+    private val _recentSearches = MutableStateFlow(RecentSearches())
+    val recentSearches: StateFlow<RecentSearches> = _recentSearches.asStateFlow()
 
     private val _recent = MutableStateFlow<List<RecentServer>>(emptyList())
     val recent: StateFlow<List<RecentServer>> = _recent.asStateFlow()
@@ -209,7 +213,7 @@ class AppModel(
 
     fun forget(server: RecentServer) {
         begin()
-        phoneStore(server.address)?.clear()
+        clearPhoneData(server.address)
         store.forget(server.address)
         _recent.value = store.recent
     }
@@ -321,6 +325,19 @@ class AppModel(
         _pins.value = pins
     }
 
+    fun remember(item: RecentSearches.Item) = keepSearches { it.remembering(item) }
+
+    fun forget(item: RecentSearches.Item) = keepSearches { it.forgetting(item) }
+
+    fun forgetSearches() = keepSearches { RecentSearches() }
+
+    private fun keepSearches(change: (RecentSearches) -> RecentSearches) {
+        val account = _player.value?.account ?: return
+        val kept = change(_recentSearches.value)
+        kept.save(keyValueStore, account)
+        _recentSearches.value = kept
+    }
+
     private fun follow(step: Step) {
         when (step) {
             is Step.SignedIn -> {
@@ -340,6 +357,8 @@ class AppModel(
                 val newPlayer = playerFactory(newApi, accountId, _artworkCache.value, keyValueStore)
                 _player.value = newPlayer
                 _pins.value = PinnedPlaylists.load(keyValueStore, accountId)
+                _recentSearches.value = RecentSearches.load(keyValueStore, accountId)
+                newPlayer.playedFromSearch = { remember(RecentSearches.Item.of(it)) }
                 newPlayer.sessionFailure = { problem ->
                     playbackSessionFailed(problem, from = newPlayer)
                 }
@@ -383,10 +402,18 @@ class AppModel(
         _phone.value = null
     }
 
+    private fun accountKey(on: ServerAddress): String? =
+        store.recent.firstOrNull { it.address == on }?.userID?.let { "${on.origin}|$it" }
+
+    private fun clearPhoneData(on: ServerAddress) {
+        val account = accountKey(on) ?: return
+        phoneStore(on)?.clear()
+        RecentSearches.clear(keyValueStore, account)
+    }
+
     private fun phoneStore(on: ServerAddress): PhoneCopyStore? {
         val root = phoneRoot ?: return null
-        val user = store.recent.firstOrNull { it.address == on }?.userID ?: return null
-        return PhoneCopyStore(root, "${on.origin}|$user")
+        return accountKey(on)?.let { PhoneCopyStore(root, it) }
     }
 
     private fun keepPhoneClosed(on: ServerAddress) {
@@ -463,7 +490,7 @@ class AppModel(
         _recent.value.firstOrNull { it.address == on && it.username != null }
 
     fun forgetMe(on: ServerAddress) {
-        phoneStore(on)?.clear()
+        clearPhoneData(on)
         store.forgetAccount(on)
         _recent.value = store.recent
     }

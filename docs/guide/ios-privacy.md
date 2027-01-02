@@ -8,7 +8,7 @@ Your server processes account details, libraries, playlists, likes, listening hi
 
 ## Information on your device
 
-The app stores the server address, session information, playback state, app preferences and any music you download on your device. Downloads are left out of device backups, belong to the account that made them and stay after you sign out until you remove them, forget the server or account, or delete the account. Sign out removes the active session. Removing the app may remove its local data under iOS behavior. The app does not access your contacts or location. If you choose a profile photo, iOS presents its photo picker and the selected image is sent to your server.
+The app stores the server address, session information, playback state, app preferences and any music you download on your device. Downloads are left out of device backups, belong to the account that made them and stay after you sign out until you remove them, forget the server or account, or delete the account. The app also keeps a list of the tracks, albums and artists you open from Search, until you clear it, forget the server or account, or delete the account. Sign out removes the active session. Removing the app may remove its local data under iOS behavior. The app does not access your contacts or location. If you choose a profile photo, iOS presents its photo picker and the selected image is sent to your server.
 
 ## Plugins and service requests
 

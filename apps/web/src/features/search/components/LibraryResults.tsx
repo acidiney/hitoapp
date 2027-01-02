@@ -66,6 +66,7 @@ export function TrackResults({
   playlists,
   mutate,
   similar,
+  onChoose,
   onShowAll,
 }: {
   tracks: Schema<"Recording">[];
@@ -75,6 +76,7 @@ export function TrackResults({
   playlists: Schema<"Playlist">[];
   mutate: Mutate;
   similar: SimilarSongs;
+  onChoose: (track: Schema<"Recording">) => void;
   onShowAll: () => void;
 }) {
   if (tracks.length === 0) return null;
@@ -97,6 +99,7 @@ export function TrackResults({
         playlists={playlists}
         mutate={mutate}
         similar={similar}
+        onChoose={onChoose}
       />
       {beyond && <MoreInLibrary path="/library" query={query} label="tracks" />}
     </section>
@@ -108,12 +111,14 @@ export function AlbumResults({
   total,
   limit,
   query,
+  onChoose,
   onShowAll,
 }: {
   releases: Schema<"Release">[];
   total: number;
   limit: number | null;
   query: string;
+  onChoose: (release: Schema<"Release">) => void;
   onShowAll: () => void;
 }) {
   if (releases.length === 0) return null;
@@ -135,6 +140,7 @@ export function AlbumResults({
             key={release.id}
             className="search-card"
             href={`/albums/${encodeURIComponent(release.id)}`}
+            onClick={() => onChoose(release)}
             data-search-row=""
           >
             <Artwork
@@ -171,12 +177,14 @@ export function ArtistResults({
   complete,
   limit,
   query,
+  onChoose,
   onShowAll,
 }: {
   artists: ArtistHit[];
   complete: boolean;
   limit: number | null;
   query: string;
+  onChoose: (artist: ArtistHit) => void;
   onShowAll: () => void;
 }) {
   if (artists.length === 0) return null;
@@ -198,6 +206,7 @@ export function ArtistResults({
             key={artist.key}
             className="search-card"
             href={artist.href}
+            onClick={() => onChoose(artist)}
             data-search-row=""
           >
             <span

@@ -10,6 +10,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import AccountSettings from "../components/AccountSettings";
 import { accountsApi } from "../api/accountsApi";
 import { NoticeProvider } from "../../../shared/ui/Notices";
+import { readRecent, writeRecent } from "../../search/model/recentStorage";
 
 vi.mock("../api/accountsApi", () => ({
   accountsApi: {
@@ -64,6 +65,7 @@ test("only accounts other than the signed-in one offer deletion", async () => {
 
 test("deleting needs the exact account name and then removes the row", async () => {
   vi.mocked(accountsApi.remove).mockResolvedValue(undefined);
+  writeRecent("b", "[]");
   const dialog = await openDeletion();
   const confirm = within(dialog).getByRole("button", {
     name: "Delete account",
@@ -87,6 +89,7 @@ test("deleting needs the exact account name and then removes the row", async () 
   );
   await waitFor(() => expect(screen.queryByText("listener")).toBeNull());
   expect(screen.getByText("admin")).toBeTruthy();
+  expect(readRecent("b")).toBeNull();
   await waitFor(() => expect(dialog.hasAttribute("open")).toBe(false));
 });
 

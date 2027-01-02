@@ -126,7 +126,7 @@ extension MainView {
         case .home:
             NavigationStack(path: path(item)) { HomeView(user: user, openSearch: { tab = .search }, openDiscover: { tab = .discover }, openPlugins: { tab = .plugins }).browsing() }
         case .search:
-            NavigationStack(path: path(item)) { SearchView(active: tab == .search).browsing() }
+            NavigationStack(path: path(item)) { SearchView(active: tab == .search, open: go).browsing() }
         case .discover:
             NavigationStack(path: path(item)) { DiscoverView(openSearch: { tab = .search }).browsing() }
         case .library:

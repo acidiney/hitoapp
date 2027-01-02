@@ -85,6 +85,7 @@ final class Player {
     private let log = Logger(subsystem: "app.hito", category: "player")
     var sessionFailure: ((HitoAPI.Problem) -> Void)?
     @ObservationIgnored var copyOnPhone: ((String) -> URL?)?
+    @ObservationIgnored var playedFromSearch: ((Track) -> Void)?
     @ObservationIgnored var copyGain: ((String) -> Double?)?
     private var gainDb: Double? { didSet { levelVolume() } }
     private var fade: Float = 1 { didSet { levelVolume() } }
@@ -307,6 +308,7 @@ final class Player {
     }
 
     func playFromSearch(_ track: Track, among tracks: [Track]) {
+        playedFromSearch?(track)
         guard SimilarSongs.enabled(account: account) else {
             return play(tracks, at: tracks.firstIndex { $0.id == track.id } ?? 0, from: "Search")
         }
@@ -797,6 +799,7 @@ final class Player {
         SimilarSongs.clearPreference(account: account)
         VolumeLevelling.clearPreference(account: account)
         PinnedPlaylists.clear(account: account)
+        RecentSearches.clear(account: account)
         UpcomingTracks.clearClientTag(account: account)
     }
 

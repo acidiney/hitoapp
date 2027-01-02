@@ -66,6 +66,7 @@ import app.hito.android.core.LocalHitoPlayer
 import app.hito.android.core.LocalNavigator
 import app.hito.android.core.SearchRow
 import app.hito.android.core.formatDurationClock
+import app.hito.android.core.toHitoRoute
 import app.hito.android.player.HitoPlayer
 import app.hito.android.ui.components.HitoIcon
 import app.hito.android.ui.components.HitoIconButton
@@ -80,6 +81,7 @@ import app.hito.kit.catalog.Playlists
 import app.hito.kit.library.Album
 import app.hito.kit.library.Artist
 import app.hito.kit.library.Library
+import app.hito.kit.library.RecentSearches
 import app.hito.kit.library.SearchScope
 import app.hito.kit.library.Track
 import app.hito.kit.plugins.PluginConnection
@@ -90,6 +92,7 @@ import app.hito.kit.plugins.ServiceResults
 import app.hito.kit.plugins.ShownSongs
 import app.hito.kit.plugins.cover
 import app.hito.kit.profile.Privacy
+import app.hito.kit.queue.lookup
 import java.text.Normalizer
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -154,6 +157,8 @@ fun SearchScreen(
     var adopting by remember { mutableStateOf<Set<Adoption>>(emptySet()) }
     var results by remember { mutableStateOf(ServiceResults()) }
     var importingLink by remember { mutableStateOf<String?>(null) }
+    val recent by model.recentSearches.collectAsState()
+    var recentPlay by remember { mutableStateOf(RecentPlay()) }
 
     var menuTrack by remember { mutableStateOf<Track?>(null) }
     var menuAlbum by remember { mutableStateOf<Album?>(null) }
@@ -213,6 +218,39 @@ fun SearchScreen(
         }
     }
 
+    fun open(item: RecentSearches.Item, route: HitoRoute) {
+        model.remember(item)
+        navigator.navigate(route)
+    }
+
+    fun choose(item: RecentSearches.Item) {
+        item.route?.let { return open(item, it.toHitoRoute()) }
+        val currentApi = api ?: return
+        val currentPlayer = player ?: return
+        if (recentPlay.starting == item.id) return
+        recentPlay = RecentPlay(starting = item.id)
+        scope.launch {
+            try {
+                val track = Library(currentApi).lookup(listOf(item.target)).firstOrNull()
+                if (recentPlay.starting != item.id) return@launch
+                if (track == null) {
+                    model.forget(item)
+                    recentPlay = RecentPlay(problem = "“${item.title}” is no longer in your library.")
+                } else {
+                    recentPlay = RecentPlay()
+                    currentPlayer.playFromSearch(track, among = listOf(track))
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (recentPlay.starting == item.id) {
+                    recentPlay = RecentPlay(problem = "“${item.title}” couldn't be played. Try again.")
+                }
+                model.handle(error)
+            }
+        }
+    }
+
     suspend fun adopt(
         result: PluginResult,
         plugin: PluginConnection,
@@ -254,6 +292,8 @@ fun SearchScreen(
             adopting = adopting - adoption
         }
     }
+
+    LaunchedEffect(query) { recentPlay = recentPlay.copy(problem = null) }
 
     var browsing by remember(query) { mutableStateOf(false) }
     LaunchedEffect(query, resultList.isScrollInProgress) {
@@ -615,20 +655,14 @@ fun SearchScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             if (query.isEmpty()) {
-                item(key = "empty_prompt") {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "Search your library and connected services",
-                            style = HitoTypography.bodyStrong,
-                            color = HitoColors.Text
-                        )
-                        Text(
-                            text = "Find an artist, album or track.",
-                            style = HitoTypography.small,
-                            color = HitoColors.Soft
-                        )
-                    }
-                }
+                recentSearches(
+                    recent = recent,
+                    play = recentPlay,
+                    currentTrack = currentTrack?.id,
+                    onChoose = { choose(it) },
+                    onForget = model::forget,
+                    onClear = model::forgetSearches
+                )
             } else if (searchFailed && tracks.items.isEmpty() && artists.isEmpty() && albums.isEmpty()) {
                 item(key = "search_failed") {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -674,10 +708,11 @@ fun SearchScreen(
                                 item(key = "top_artist_${top.id}") {
                                     TopArtistCard(
                                         artist = top,
-                                        onOpen = { navigator.navigate(HitoRoute.ArtistDetail(top)) },
+                                        onOpen = { open(RecentSearches.Item.of(top), HitoRoute.ArtistDetail(top)) },
                                         onLongClick = { menuCollection = artistCollectionMenuRequest(top) },
                                         onPlay = {
                                             val currentApi = api ?: return@TopArtistCard
+                                            model.remember(RecentSearches.Item.of(top))
                                             scope.launch {
                                                 try {
                                                     val page = Library(currentApi).tracks(offset = 0, artist = top.id)
@@ -711,7 +746,7 @@ fun SearchScreen(
                                 item(key = "top_album_${first.id}") {
                                     TopAlbumCard(
                                         album = first,
-                                        onClick = { navigator.navigate(HitoRoute.AlbumDetail(first)) },
+                                        onClick = { open(RecentSearches.Item.of(first), HitoRoute.AlbumDetail(first)) },
                                         onLongClick = { menuAlbum = first }
                                     )
                                 }
@@ -798,7 +833,7 @@ fun SearchScreen(
                                 AlbumCard(
                                     album = album,
                                     width = 132.dp,
-                                    onClick = { navigator.navigate(HitoRoute.AlbumDetail(album)) },
+                                    onClick = { open(RecentSearches.Item.of(album), HitoRoute.AlbumDetail(album)) },
                                     onLongClick = { menuAlbum = album }
                                 )
                             }
@@ -829,7 +864,7 @@ fun SearchScreen(
                                 .defaultMinSize(minHeight = 60.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .combinedClickable(
-                                    onClick = { navigator.navigate(HitoRoute.ArtistDetail(artist)) },
+                                    onClick = { open(RecentSearches.Item.of(artist), HitoRoute.ArtistDetail(artist)) },
                                     onLongClick = { menuCollection = artistCollectionMenuRequest(artist) }
                                 )
                                 .padding(vertical = 8.dp),

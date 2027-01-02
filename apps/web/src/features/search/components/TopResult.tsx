@@ -44,11 +44,13 @@ function plural(count: number, word: string) {
 export default function TopResult({
   result,
   onPlay,
+  onOpen,
   onRadio,
   radioBusy,
 }: {
   result: TopResultData;
   onPlay: () => void;
+  onOpen: () => void;
   onRadio: (group: Schema<"ArtistIdentityGroup">) => void;
   radioBusy: boolean;
 }) {
@@ -66,7 +68,11 @@ export default function TopResult({
           <FallbackCover kind="artist" id={artist.key} title={artist.name} />
         </span>
         <div className="top-result-copy">
-          <Link className="top-result-title" href={artist.href}>
+          <Link
+            className="top-result-title"
+            href={artist.href}
+            onClick={onOpen}
+          >
             {artist.name}
           </Link>
           <span>
@@ -103,6 +109,7 @@ export default function TopResult({
           <Link
             className="top-result-title"
             href={`/albums/${encodeURIComponent(release.id)}`}
+            onClick={onOpen}
           >
             {release.title}
           </Link>
@@ -115,6 +122,7 @@ export default function TopResult({
           <Link
             className="button action"
             href={`/albums/${encodeURIComponent(release.id)}`}
+            onClick={onOpen}
           >
             Open album
           </Link>
@@ -137,7 +145,11 @@ export default function TopResult({
         />
       </span>
       <div className="top-result-copy">
-        <Link className="top-result-title" href={`/recordings/${track.id}`}>
+        <Link
+          className="top-result-title"
+          href={`/recordings/${track.id}`}
+          onClick={onOpen}
+        >
           {track.title}
         </Link>
         <span>

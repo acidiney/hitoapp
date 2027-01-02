@@ -47,16 +47,19 @@ export default function TrackResultRows({
   playlists,
   mutate,
   similar,
+  onChoose,
 }: {
-  tracks: TrackRow[];
+  tracks: (TrackRow & Schema<"Recording">)[];
   playlists: Schema<"Playlist">[];
   mutate: Mutate;
   similar: SimilarSongs;
+  onChoose: (track: Schema<"Recording">) => void;
 }) {
   const player = usePlayer();
   const playTracks = usePlayTracks(tracks);
   const play = (index: number) => {
     const track = tracks[index];
+    onChoose(track);
     const more = similar(track);
     return more
       ? player.playQueue([track], 0, track.playback_start, more)
@@ -104,7 +107,11 @@ export default function TrackResultRows({
             </button>
             {playState && <PlayingStatus state={playState} />}
             <span className="result-row-copy">
-              <Link className="result-row-title" href={trackHref(track.id)}>
+              <Link
+                className="result-row-title"
+                href={trackHref(track.id)}
+                onClick={() => onChoose(track)}
+              >
                 {track.title}
               </Link>
               <TrackNames

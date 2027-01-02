@@ -34,6 +34,7 @@ final class AppModel {
     private(set) var api: HitoAPI?
     private(set) var player: Player?
     private(set) var pins = PinnedPlaylists()
+    private(set) var recentSearches = RecentSearches()
     var accountSync: (api: HitoAPI, device: String)? {
         guard let api, let player else { return nil }
         return (api, player.device)
@@ -112,7 +113,7 @@ final class AppModel {
 
     func forget(_ server: RecentServer) {
         begin()
-        clearPhoneCopies(on: server.address)
+        clearPhoneData(on: server.address)
         store.forget(server.address)
         recent = store.recent
     }
@@ -184,6 +185,24 @@ final class AppModel {
         pins.save(account: player.account)
     }
 
+    func remember(_ item: RecentSearches.Item) {
+        guard let player else { return }
+        recentSearches.remember(item)
+        recentSearches.save(account: player.account)
+    }
+
+    func forget(_ item: RecentSearches.Item) {
+        guard let player else { return }
+        recentSearches.forget(item)
+        recentSearches.save(account: player.account)
+    }
+
+    func forgetSearches() {
+        guard let player else { return }
+        recentSearches = RecentSearches()
+        RecentSearches.clear(account: player.account)
+    }
+
     var pendingSignIn: PluginSignIn.Attempt? {
         api.flatMap { store.pendingSignIn(on: $0.address) }
     }
@@ -217,6 +236,8 @@ final class AppModel {
             let player = Player(api: api, account: account, artworkCache: artworkCache)
             self.player = player
             pins = PinnedPlaylists.load(account: account)
+            recentSearches = RecentSearches.load(account: account)
+            player.playedFromSearch = { [weak self] in self?.remember(.track($0)) }
             player.sessionFailure = { [weak self, weak player] problem in
                 guard let self, let player else { return }
                 self.playbackSessionFailed(problem, from: player)
@@ -280,9 +301,10 @@ final class AppModel {
         store.recent.first { $0.address == address && $0.username != nil }
     }
 
-    private func clearPhoneCopies(on address: ServerAddress) {
+    private func clearPhoneData(on address: ServerAddress) {
         guard let user = store.recent.first(where: { $0.address == address })?.userID else { return }
         PhoneCopyStore(account: Self.accountKey(address, user)).clear()
+        RecentSearches.clear(account: Self.accountKey(address, user))
     }
 
     private func closePhoneCopies(on address: ServerAddress) {
@@ -325,7 +347,7 @@ final class AppModel {
     }
 
     func forgetMe(on address: ServerAddress) {
-        clearPhoneCopies(on: address)
+        clearPhoneData(on: address)
         store.forgetAccount(on: address)
         recent = store.recent
     }

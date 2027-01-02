@@ -3,6 +3,8 @@ import { fold } from "./ranking";
 
 export type ArtistHit = {
   key: string;
+  kind: "artist" | "artist_group";
+  id: string;
   name: string;
   href: string;
   tracks: number;
@@ -17,6 +19,8 @@ export function artistHits(
   return [
     ...groups.map((group) => ({
       key: `group-${group.id}`,
+      kind: "artist_group" as const,
+      id: group.id,
       name: group.name.value,
       href: `/artist-groups/${encodeURIComponent(group.id)}`,
       tracks: group.recording_count,
@@ -26,6 +30,8 @@ export function artistHits(
       .filter((artist) => !chosen.has(fold(artist.name)))
       .map((artist) => ({
         key: `artist-${artist.id}`,
+        kind: "artist" as const,
+        id: artist.id,
         name: artist.name,
         href: `/artists/${encodeURIComponent(artist.id)}`,
         tracks: artist.recording_count,

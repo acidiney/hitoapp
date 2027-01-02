@@ -80,6 +80,7 @@ export function useDiscovery(
   connection: Schema<"PluginInstallation"> | null,
   player: Pick<Player, "prepareSelection" | "addToQueue" | "playNext">,
   similar?: SimilarSongs,
+  onPlayed?: (track: Schema<"Recording">) => void,
 ) {
   const scope = useRequestScope(
     JSON.stringify([account, connection?.id, connection?.revision]),
@@ -342,7 +343,8 @@ export function useDiscovery(
       const queueing = intent === "play_next" || intent === "queue";
       if (play && recording.available) {
         const more = similar?.(recording);
-        await play(more ? { queue: [recording], more } : recording);
+        if (await play(more ? { queue: [recording], more } : recording))
+          onPlayed?.(recording);
       } else if (queueing && recording.available)
         await (intent === "queue"
           ? player.addToQueue?.(recording)

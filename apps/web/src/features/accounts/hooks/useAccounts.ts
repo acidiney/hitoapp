@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { accountsApi } from "../api/accountsApi";
 import { errorMessage } from "../../../shared/format";
 import { useNotice } from "../../../shared/ui/Notices";
+import { clearRecent } from "../../search/model/recentStorage";
 
 import { useRequestScope } from "../../../shared/hooks/useRequestScope";
 
@@ -70,6 +71,7 @@ export function useAccounts(account: string) {
     setPendingScope(scope);
     try {
       await accountsApi.remove(account, user, request.signal);
+      clearRecent(user.id);
       if (!request.active()) return null;
       setListing((current) => ({
         scope,
